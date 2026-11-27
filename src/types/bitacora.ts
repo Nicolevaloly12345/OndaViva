@@ -9,22 +9,53 @@ export type EstadoRelevo = 'Pendiente' | 'Cubierto' | 'Sin cubrir';
 /** Estado del soporte físico/digital del titular que define el pago en nómina */
 export type EstadoSoporte = 'Si' | 'No' | 'Pendiente';
 
+/** Categorías para agrupar y desplegar ordenadamente los motivos de ausencia */
+export type CategoriaMotivoAusencia =
+  | 'Salud y atención médica'
+  | 'Operación y programación'
+  | 'Licencias y calamidad'
+  | 'Permisos, transporte y novedades';
+
+export const CATEGORIAS_MOTIVOS_AUSENCIA: {
+  id: CategoriaMotivoAusencia;
+  descripcion: string;
+}[] = [
+  {
+    id: 'Salud y atención médica',
+    descripcion: 'Voz, incapacidades médicas y consultas',
+  },
+  {
+    id: 'Operación y programación',
+    descripcion: 'Transmisiones remotas y turnos pregrabados',
+  },
+  {
+    id: 'Licencias y calamidad',
+    descripcion: 'Calamidad doméstica, luto y maternidad/paternidad',
+  },
+  {
+    id: 'Permisos, transporte y novedades',
+    descripcion: 'Permisos personales, transporte, descansos y ausencias',
+  },
+];
+
 /** Elemento del catálogo oficial de motivos de ausencia en cabina */
 export interface CatalogoMotivoAusencia {
   codigo: string;
   motivo: MotivoRelevo;
+  categoria: CategoriaMotivoAusencia;
   cuandoUsarlo: string;
   soportePorDefecto: EstadoSoporte;
 }
 
 /**
  * Catálogo oficial de motivos de ausencia para la bitácora de Onda Viva.
- * Incluye código operativo, nombre en bitácora y criterio de uso para coordinación.
+ * Incluye categoría, código operativo, nombre en bitácora y criterio de uso para coordinación.
  */
 export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'INC-V',
     motivo: 'Afección vocal / Disfonía',
+    categoria: 'Salud y atención médica',
     cuandoUsarlo:
       'Laringitis, faringitis o fatiga vocal que impide hablar al aire (con o sin incapacidad general).',
     soportePorDefecto: 'Pendiente',
@@ -32,6 +63,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'INC-G',
     motivo: 'Incapacidad médica general',
+    categoria: 'Salud y atención médica',
     cuandoUsarlo:
       'Enfermedad común o accidente que impide asistir a la emisora.',
     soportePorDefecto: 'Pendiente',
@@ -39,6 +71,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'CIT-M',
     motivo: 'Cita médica / Terapia vocal',
+    categoria: 'Salud y atención médica',
     cuandoUsarlo:
       'Ausencia parcial o total por consulta médica, odontológica o fonoaudiología.',
     soportePorDefecto: 'Pendiente',
@@ -46,6 +79,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'REM-E',
     motivo: 'Transmisión remota / Evento',
+    categoria: 'Operación y programación',
     cuandoUsarlo:
       'El locutor no está en cabina porque transmite desde la calle, un concierto o evento comercial.',
     soportePorDefecto: 'Si',
@@ -53,6 +87,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'PRG-A',
     motivo: 'Turno pregrabado autorizado',
+    categoria: 'Operación y programación',
     cuandoUsarlo:
       'El locutor no asiste en vivo porque dejó su franja grabada y editada previamente.',
     soportePorDefecto: 'Si',
@@ -60,6 +95,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'CAL-D',
     motivo: 'Calamidad doméstica',
+    categoria: 'Licencias y calamidad',
     cuandoUsarlo:
       'Emergencia familiar grave o daño urgente en el hogar.',
     soportePorDefecto: 'Pendiente',
@@ -67,18 +103,21 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'LIC-L',
     motivo: 'Licencia de luto',
+    categoria: 'Licencias y calamidad',
     cuandoUsarlo: 'Ausencia legal por fallecimiento de un familiar.',
     soportePorDefecto: 'Pendiente',
   },
   {
     codigo: 'LIC-MP',
     motivo: 'Licencia maternidad / paternidad',
+    categoria: 'Licencias y calamidad',
     cuandoUsarlo: 'Ausencia programada por nacimiento o adopción.',
     soportePorDefecto: 'Pendiente',
   },
   {
     codigo: 'PER-P',
     motivo: 'Permiso personal autorizado',
+    categoria: 'Permisos, transporte y novedades',
     cuandoUsarlo:
       'Diligencias personales o compromisos comerciales externos aprobados por dirección.',
     soportePorDefecto: 'No',
@@ -86,6 +125,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'NOV-T',
     motivo: 'Falla de transporte / Orden público',
+    categoria: 'Permisos, transporte y novedades',
     cuandoUsarlo:
       'Retraso o imposibilidad de llegar a cabina por tráfico extremo, clima o bloqueos.',
     soportePorDefecto: 'Pendiente',
@@ -93,6 +133,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'AUS-NJ',
     motivo: 'Ausencia no justificada',
+    categoria: 'Permisos, transporte y novedades',
     cuandoUsarlo:
       'El locutor no llega a su turno al aire y no reporta novedad a tiempo.',
     soportePorDefecto: 'No',
@@ -100,6 +141,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   {
     codigo: 'VAC',
     motivo: 'Vacaciones / Descanso compensatorio',
+    categoria: 'Permisos, transporte y novedades',
     cuandoUsarlo:
       'Periodo de descanso programado o compensación por turnos festivos.',
     soportePorDefecto: 'Si',

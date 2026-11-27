@@ -7,16 +7,24 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Briefcase,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   FileCheck2,
+  HeartPulse,
+  Radio,
+  ShieldAlert,
   Sparkles,
   UserCheck,
   XCircle,
 } from 'lucide-react';
 import {
   CATALOGO_MOTIVOS_AUSENCIA,
+  CATEGORIAS_MOTIVOS_AUSENCIA,
+  CategoriaMotivoAusencia,
   EstadoRelevo,
   EstadoSoporte,
   MotivoRelevo,
@@ -121,6 +129,10 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
   const [titularId, setTitularId] = useState('');
   const [relevoId, setRelevoId] = useState('');
   const [motivo, setMotivo] = useState<MotivoRelevo>('Afección vocal / Disfonía');
+  const [motivoDesplegado, setMotivoDesplegado] = useState(false);
+  const [categoriaAbierta, setCategoriaAbierta] = useState<CategoriaMotivoAusencia | null>(
+    'Salud y atención médica'
+  );
   const [estadoSoporte, setEstadoSoporte] = useState<EstadoSoporte>('Pendiente');
   const [estado, setEstado] = useState<EstadoRelevo>('Pendiente');
   const [observaciones, setObservaciones] = useState('');
@@ -143,6 +155,9 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       setTitularId(relevoEditar.titularId);
       setRelevoId(relevoEditar.relevoId);
       setMotivo(relevoEditar.motivo);
+      const itemEditar = CATALOGO_MOTIVOS_AUSENCIA.find((m) => m.motivo === relevoEditar.motivo);
+      setCategoriaAbierta(itemEditar?.categoria ?? 'Salud y atención médica');
+      setMotivoDesplegado(false);
       setEstadoSoporte(obtenerEstadoSoporte(relevoEditar));
       setEstado(relevoEditar.estado);
       setObservaciones(relevoEditar.observaciones);
@@ -177,6 +192,8 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       setRelevoId(prellenado?.relevoId || '');
       const motivoInicial: MotivoRelevo = 'Afección vocal / Disfonía';
       setMotivo(motivoInicial);
+      setCategoriaAbierta('Salud y atención médica');
+      setMotivoDesplegado(false);
       setEstadoSoporte(soportePorDefectoDeMotivo(motivoInicial));
       setEstado(prellenado?.relevoId ? 'Cubierto' : 'Pendiente');
       setObservaciones('');
@@ -299,12 +316,37 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     setErroresSubmit([]);
   };
 
-  /** Al seleccionar un motivo de la tabla oficial, actualiza el código y sugiere soporte por defecto */
+  const motivoActualInfo = useMemo(
+    () =>
+      CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === motivo) ||
+      CATALOGO_MOTIVOS_AUSENCIA[0],
+    [motivo]
+  );
+
+  const iconoCategoria = (categoria: CategoriaMotivoAusencia) => {
+    switch (categoria) {
+      case 'Salud y atención médica':
+        return <HeartPulse className="h-4 w-4 text-rose-600 shrink-0" />;
+      case 'Operación y programación':
+        return <Radio className="h-4 w-4 text-orange-600 shrink-0" />;
+      case 'Licencias y calamidad':
+        return <ShieldAlert className="h-4 w-4 text-indigo-600 shrink-0" />;
+      case 'Permisos, transporte y novedades':
+        return <Briefcase className="h-4 w-4 text-slate-600 shrink-0" />;
+    }
+  };
+
+  /** Al seleccionar un motivo dentro de una categoría, actualiza soporte sugerido y cierra el desplegable */
   const handleSeleccionarMotivo = (nuevoMotivo: MotivoRelevo) => {
     setMotivo(nuevoMotivo);
+    const info = CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === nuevoMotivo);
+    if (info) {
+      setCategoriaAbierta(info.categoria);
+    }
     if (!relevoEditar) {
       setEstadoSoporte(soportePorDefectoDeMotivo(nuevoMotivo));
     }
+    setMotivoDesplegado(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -711,90 +753,173 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
             </div>
           </div>
 
-          {/* Bloque 6: Motivo de ausencia (tabla oficial Código / Motivo en bitácora / Cuándo usarlo) + Soporte (Sí / No / Pendiente) */}
+          {/* Bloque 6: Motivo de ausencia desplegable dividido por categorías + Soporte (Sí / No / Pendiente) */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  6. Motivo de ausencia <span className="text-orange-600">*</span>
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Haz clic en una fila para seleccionar el motivo oficial que quedará en la bitácora.
-                </p>
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs">
-                <span className="font-mono-num font-bold text-orange-700">
-                  {obtenerCodigoMotivo(motivo)}
-                </span>
-                <span className="font-semibold text-slate-900">{motivo}</span>
-              </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                6. Motivo de ausencia <span className="text-orange-600">*</span>
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Despliega el selector para ver las categorías (Salud, Operación, Licencias o Permisos) y elegir el código oficial.
+              </p>
             </div>
 
-            {/* Tabla interactiva con Código, Motivo en bitácora y Cuándo usarlo */}
-            <div className="overflow-hidden rounded-xl border border-slate-200">
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-900 text-white">
-                      <th className="px-3 py-2.5 font-semibold w-10 text-center">Sel.</th>
-                      <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Código</th>
-                      <th className="px-3 py-2.5 font-semibold">Motivo en bitácora</th>
-                      <th className="px-3 py-2.5 font-semibold">Cuándo usarlo</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {CATALOGO_MOTIVOS_AUSENCIA.map((item) => {
-                      const seleccionado = motivo === item.motivo;
-                      return (
-                        <tr
-                          key={item.codigo}
-                          onClick={() => handleSeleccionarMotivo(item.motivo)}
-                          className={`cursor-pointer transition-colors ${
-                            seleccionado
-                              ? 'bg-orange-50/90 text-slate-950'
-                              : 'bg-white text-slate-700 hover:bg-slate-50'
+            {/* Desplegable principal: muestra el motivo elegido y abre las categorías al hacer clic */}
+            <div className="rounded-xl border border-slate-300 bg-white overflow-hidden">
+              <button
+                type="button"
+                aria-expanded={motivoDesplegado}
+                onClick={() => setMotivoDesplegado((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-slate-50"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-block rounded bg-orange-600 px-2 py-0.5 font-mono-num text-[11px] font-bold text-white">
+                      {obtenerCodigoMotivo(motivo)}
+                    </span>
+                    <span className="text-sm font-bold text-slate-900">{motivo}</span>
+                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                      {motivoActualInfo.categoria}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {motivoActualInfo.cuandoUsarlo}
+                  </p>
+                </div>
+
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                  {motivoDesplegado ? 'Ocultar lista' : 'Cambiar motivo'}
+                  <ChevronDown
+                    className={`h-4 w-4 text-slate-500 transition-transform ${
+                      motivoDesplegado ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {/* Panel desplegable dividido en categorías colapsables */}
+              {motivoDesplegado && (
+                <div className="border-t border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  {CATEGORIAS_MOTIVOS_AUSENCIA.map((cat) => {
+                    const itemsCategoria = CATALOGO_MOTIVOS_AUSENCIA.filter(
+                      (item) => item.categoria === cat.id
+                    );
+                    const abierta = categoriaAbierta === cat.id;
+                    const contieneSeleccionado = itemsCategoria.some(
+                      (item) => item.motivo === motivo
+                    );
+
+                    return (
+                      <div
+                        key={cat.id}
+                        className="overflow-hidden rounded-lg border border-slate-200 bg-white"
+                      >
+                        {/* Cabecera de la categoría desplegable */}
+                        <button
+                          type="button"
+                          aria-expanded={abierta}
+                          onClick={() =>
+                            setCategoriaAbierta((prev) => (prev === cat.id ? null : cat.id))
+                          }
+                          className={`flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors ${
+                            abierta
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-white text-slate-800 hover:bg-slate-50'
                           }`}
                         >
-                          <td className="px-3 py-2.5 text-center align-top">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleSeleccionarMotivo(item.motivo);
-                              }}
-                              aria-label={`Seleccionar ${item.codigo} ${item.motivo}`}
-                              className={`inline-flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
-                                seleccionado
-                                  ? 'border-orange-600 bg-orange-600 text-white'
-                                  : 'border-slate-300 bg-white text-transparent hover:border-orange-400'
-                              }`}
-                            >
-                              <Check className="h-3 w-3" />
-                            </button>
-                          </td>
-                          <td className="px-3 py-2.5 align-top whitespace-nowrap">
-                            <span
-                              className={`inline-block rounded px-2 py-0.5 font-mono-num text-[11px] font-bold ${
-                                seleccionado
-                                  ? 'bg-orange-600 text-white'
-                                  : 'bg-slate-100 text-slate-800'
-                              }`}
-                            >
-                              {item.codigo}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 align-top font-semibold text-slate-900">
-                            {item.motivo}
-                          </td>
-                          <td className="px-3 py-2.5 align-top text-slate-600 leading-relaxed">
-                            {item.cuandoUsarlo}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {iconoCategoria(cat.id)}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-bold">{cat.id}</span>
+                                <span
+                                  className={`text-[11px] ${
+                                    abierta ? 'text-slate-300' : 'text-slate-500'
+                                  }`}
+                                >
+                                  ({itemsCategoria.length} opciones)
+                                </span>
+                                {contieneSeleccionado && !abierta && (
+                                  <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold text-orange-800">
+                                    Actual: {obtenerCodigoMotivo(motivo)}
+                                  </span>
+                                )}
+                              </div>
+                              <p
+                                className={`text-[11px] truncate ${
+                                  abierta ? 'text-slate-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {cat.descripcion}
+                              </p>
+                            </div>
+                          </div>
+
+                          {abierta ? (
+                            <ChevronDown className="h-4 w-4 shrink-0 text-slate-300" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                          )}
+                        </button>
+
+                        {/* Tabla desplegada de esta categoría: Código | Motivo en bitácora | Cuándo usarlo */}
+                        {abierta && (
+                          <div className="overflow-x-auto border-t border-slate-200">
+                            <table className="w-full border-collapse text-left text-xs">
+                              <thead>
+                                <tr className="border-b border-slate-200 bg-slate-100 text-slate-700">
+                                  <th className="px-3 py-2 font-semibold whitespace-nowrap">Código</th>
+                                  <th className="px-3 py-2 font-semibold">Motivo en bitácora</th>
+                                  <th className="px-3 py-2 font-semibold">Cuándo usarlo</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {itemsCategoria.map((item) => {
+                                  const seleccionado = motivo === item.motivo;
+                                  return (
+                                    <tr
+                                      key={item.codigo}
+                                      onClick={() => handleSeleccionarMotivo(item.motivo)}
+                                      className={`cursor-pointer transition-colors ${
+                                        seleccionado
+                                          ? 'bg-orange-50 text-slate-950'
+                                          : 'bg-white text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                                        <span
+                                          className={`inline-block rounded px-2 py-0.5 font-mono-num text-[11px] font-bold ${
+                                            seleccionado
+                                              ? 'bg-orange-600 text-white'
+                                              : 'bg-slate-100 text-slate-800'
+                                          }`}
+                                        >
+                                          {item.codigo}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2.5 align-top font-semibold text-slate-900">
+                                        <span className="inline-flex items-center gap-1.5">
+                                          {item.motivo}
+                                          {seleccionado && (
+                                            <Check className="h-3.5 w-3.5 text-orange-600 shrink-0" />
+                                          )}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2.5 align-top text-slate-600 leading-relaxed">
+                                        {item.cuandoUsarlo}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Selector debajo del motivo: ¿Tiene soporte? (define si se le paga o no) */}
