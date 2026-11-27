@@ -1,0 +1,6 @@
+{
+  "name": "Onda Viva — Bitácora de Relevos",
+  "description": "Sistema web operativo para registrar, validar, consultar y analizar los relevos de presentadores de la emisora Onda Viva.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

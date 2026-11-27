@@ -1,0 +1,384 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable hardened global helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) ||
+        existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Entity validators (Pillar 2: Validation Blueprints)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'nombre',
+          'email',
+          'tourVisto',
+          'miPresentadorId',
+          'inicializado',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'nombre',
+          'email',
+          'tourVisto',
+          'miPresentadorId',
+          'inicializado',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 120 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.tourVisto is bool &&
+        data.miPresentadorId is string && data.miPresentadorId.size() <= 128 &&
+        data.inicializado is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPresentador(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'nombre',
+          'especialidad',
+          'activo',
+          'orden',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'nombre',
+          'especialidad',
+          'activo',
+          'orden',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 120 &&
+        data.especialidad is string && data.especialidad.size() <= 160 &&
+        data.activo is bool &&
+        (data.orden is int || data.orden is float) &&
+        data.orden >= 0 && data.orden <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrograma(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'nombre',
+          'horaInicio',
+          'horaFin',
+          'dias',
+          'titularDefaultId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'nombre',
+          'horaInicio',
+          'horaFin',
+          'dias',
+          'titularDefaultId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 140 &&
+        data.horaInicio is string && data.horaInicio.size() == 5 &&
+        data.horaInicio.matches('^([01]\\d|2[0-3]):[0-5]\\d$') &&
+        data.horaFin is string && data.horaFin.size() == 5 &&
+        data.horaFin.matches('^([01]\\d|2[0-3]):[0-5]\\d$') &&
+        data.dias is string && data.dias.size() >= 1 && data.dias.size() <= 120 &&
+        data.titularDefaultId is string && data.titularDefaultId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRelevo(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'fecha',
+          'programaId',
+          'programaNombre',
+          'horaInicio',
+          'horaFin',
+          'titularId',
+          'titularNombre',
+          'relevoId',
+          'relevoNombre',
+          'motivo',
+          'tipoRemuneracion',
+          'estado',
+          'observaciones',
+          'creadoEn',
+          'historial',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'fecha',
+          'programaId',
+          'programaNombre',
+          'horaInicio',
+          'horaFin',
+          'titularId',
+          'titularNombre',
+          'relevoId',
+          'relevoNombre',
+          'motivo',
+          'tipoRemuneracion',
+          'estado',
+          'observaciones',
+          'creadoEn',
+          'creadoPor',
+          'actualizadoPor',
+          'actualizadoEn',
+          'historial',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.fecha is string && data.fecha.size() == 10 &&
+        data.fecha.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.programaId is string && data.programaId.size() >= 1 && data.programaId.size() <= 128 &&
+        data.programaNombre is string && data.programaNombre.size() >= 1 && data.programaNombre.size() <= 140 &&
+        data.horaInicio is string && data.horaInicio.size() == 5 &&
+        data.horaInicio.matches('^([01]\\d|2[0-3]):[0-5]\\d$') &&
+        data.horaFin is string && data.horaFin.size() == 5 &&
+        data.horaFin.matches('^([01]\\d|2[0-3]):[0-5]\\d$') &&
+        data.titularId is string && data.titularId.size() >= 1 && data.titularId.size() <= 128 &&
+        data.titularNombre is string && data.titularNombre.size() >= 1 && data.titularNombre.size() <= 120 &&
+        data.relevoId is string && data.relevoId.size() <= 128 &&
+        data.relevoNombre is string && data.relevoNombre.size() <= 120 &&
+        data.motivo is string && data.motivo.size() <= 40 &&
+        data.motivo in [
+          'Enfermedad',
+          'Cita médica',
+          'Calamidad',
+          'Licencia o luto',
+          'Comisión de emisora',
+          'Capacitación / Evento',
+          'Diligencia personal',
+          'Estudio / Académico',
+          'Viaje / Asunto familiar',
+          'Vacaciones / Descanso',
+          'Otro',
+          'Permiso'
+        ] &&
+        data.tipoRemuneracion is string && data.tipoRemuneracion.size() <= 20 &&
+        data.tipoRemuneracion in ['Remunerado', 'No remunerado'] &&
+        data.estado is string && data.estado.size() <= 20 &&
+        data.estado in ['Pendiente', 'Cubierto', 'Sin cubrir'] &&
+        data.observaciones is string && data.observaciones.size() <= 1000 &&
+        data.creadoEn is string && data.creadoEn.size() >= 1 && data.creadoEn.size() <= 64 &&
+        (!('creadoPor' in data) || (data.creadoPor is string && data.creadoPor.size() <= 120)) &&
+        (!('actualizadoPor' in data) || (data.actualizadoPor is string && data.actualizadoPor.size() <= 120)) &&
+        (!('actualizadoEn' in data) || (data.actualizadoEn is string && data.actualizadoEn.size() <= 64)) &&
+        data.historial is list && data.historial.size() <= 50 &&
+        (data.historial.size() == 0 || data.historial[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Perfil privado del coordinador/a (Pillar 6: PII isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nombre',
+          'tourVisto',
+          'miPresentadorId',
+          'inicializado',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Subcolección de presentadores
+      match /presentadores/{presentadorId} {
+        allow get: if isValidId(userId) && isValidId(presentadorId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(presentadorId) &&
+          isOwner(userId) &&
+          isValidPresentador(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(presentadorId) &&
+          isOwner(userId) &&
+          isValidPresentador(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nombre',
+            'especialidad',
+            'activo',
+            'orden',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) &&
+          isValidId(presentadorId) &&
+          isOwner(userId) &&
+          parentUserExists(userId);
+      }
+
+      // Subcolección de programas
+      match /programas/{programaId} {
+        allow get: if isValidId(userId) && isValidId(programaId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(programaId) &&
+          isOwner(userId) &&
+          isValidPrograma(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(programaId) &&
+          isOwner(userId) &&
+          isValidPrograma(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nombre',
+            'horaInicio',
+            'horaFin',
+            'dias',
+            'titularDefaultId',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) &&
+          isValidId(programaId) &&
+          isOwner(userId) &&
+          parentUserExists(userId);
+      }
+
+      // Subcolección de relevos
+      match /relevos/{relevoId} {
+        allow get: if isValidId(userId) && isValidId(relevoId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(relevoId) &&
+          isOwner(userId) &&
+          isValidRelevo(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(relevoId) &&
+          isOwner(userId) &&
+          isValidRelevo(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().creadoEn == existing().creadoEn &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId) && (
+            // Acción 1: Edición completa de ficha
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fecha',
+              'programaId',
+              'programaNombre',
+              'horaInicio',
+              'horaFin',
+              'titularId',
+              'titularNombre',
+              'relevoId',
+              'relevoNombre',
+              'motivo',
+              'tipoRemuneracion',
+              'estado',
+              'observaciones',
+              'actualizadoPor',
+              'actualizadoEn',
+              'historial',
+              'updatedAt'
+            ]) ||
+            // Acción 2: Cambio rápido de estado en 1 clic
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'estado',
+              'relevoId',
+              'relevoNombre',
+              'actualizadoPor',
+              'actualizadoEn',
+              'historial',
+              'updatedAt'
+            ]) ||
+            // Acción 3: Sincronización por cambio de nombre de presentador o programa
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'titularNombre',
+              'relevoNombre',
+              'programaNombre',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId) &&
+          isValidId(relevoId) &&
+          isOwner(userId) &&
+          parentUserExists(userId);
+      }
+    }
+  }
+}

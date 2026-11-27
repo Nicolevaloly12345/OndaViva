@@ -1,0 +1,1169 @@
+/**
+ * Vista de Reportes, Gráficas y Nómina para Recursos Humanos.
+ * Permite elegir granularidad (Diario, Semanal, Mensual o Anual) y descargar
+ * informes en PDF, PDF de RR. HH., impresión directa o archivo CSV para Excel/Sheets.
+ */
+import React, { useMemo, useState } from 'react';
+import {
+  Briefcase,
+  ChevronLeft,
+  ChevronRight,
+  FileDown,
+  FileSpreadsheet,
+  Printer,
+} from 'lucide-react';
+import {
+  MOTIVOS_PERMISO,
+  MotivoRelevo,
+  PeriodoReporte,
+  Presentador,
+  Relevo,
+} from '../types/bitacora';
+import { exportarRelevosCSV } from '../utils/csvExport';
+import {
+  addDaysISO,
+  calcularDuracionHoras,
+  formatearFechaCorta,
+  formatearFechaLarga,
+  formatearHoras,
+  formatearMesAnio,
+  formatearMesCorto,
+  formatearRangoHorario,
+  getDiasLaboralesSemana,
+  getMesKey,
+  getSemanaRango,
+  parseISODateLocal,
+  toISODateLocal,
+} from '../utils/dateUtils';
+import {
+  descargarReportePeriodoPDF,
+  descargarReporteRecursosHumanosPDF,
+  DesgloseBarraReporte,
+} from '../utils/pdfReport';
+import {
+  calcularEstadisticasPresentadores,
+  calcularResumenRecursosHumanos,
+  obtenerTipoRemuneracion,
+  ordenarRelevosRecientePrimero,
+} from '../utils/relevoLogic';
+import { StatusBadge } from './StatusBadge';
+
+interface ResumenReportesViewProps {
+  relevos: Relevo[];
+  presentadores: Presentador[];
+  coordinadoraNombre: string;
+}
+
+const MOTIVOS_ORDEN: readonly MotivoRelevo[] = MOTIVOS_PERMISO;
+
+const PERIODOS: { id: PeriodoReporte; label: string }[] = [
+  { id: 'diario', label: 'Diario' },
+  { id: 'semanal', label: 'Semanal' },
+  { id: 'mensual', label: 'Mensual' },
+  { id: 'anual', label: 'Anual' },
+];
+
+export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
+  relevos,
+  presentadores,
+  coordinadoraNombre,
+}) => {
+  const hoyISO = toISODateLocal(new Date());
+  const mesActual = getMesKey(hoyISO);
+  const anioActual = hoyISO.slice(0, 4);
+
+  const mesesDisponibles = useMemo(() => {
+    const set = new Set<string>([mesActual]);
+    for (const r of relevos) {
+      if (r.fecha) set.add(getMesKey(r.fecha));
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [relevos, mesActual]);
+
+  const aniosDisponibles = useMemo(() => {
+    const set = new Set<string>([anioActual]);
+    for (const r of relevos) {
+      if (r.fecha) set.add(r.fecha.slice(0, 4));
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [relevos, anioActual]);
+
+  const [periodoTipo, setPeriodoTipo] = useState<PeriodoReporte>('mensual');
+  const [fechaDiaria, setFechaDiaria] = useState(hoyISO);
+  const [fechaSemanal, setFechaSemanal] = useState(hoyISO);
+  const [mesSeleccionado, setMesSeleccionado] = useState(mesActual);
+  const [anioSeleccionado, setAnioSeleccionado] = useState(anioActual);
+  const [filtroRRHH, setFiltroRRHH] = useState<'todos' | 'descuento' | 'remunerado'>('todos');
+  const [avisoImpresion, setAvisoImpresion] = useState(false);
+
+  const semanaSeleccionada = useMemo(
+    () => getSemanaRango(fechaSemanal),
+    [fechaSemanal]
+  );
+
+  // Etiqueta e identificador del periodo elegido
+  const { periodoTitulo, archivoSlug, tituloDesglose } = useMemo(() => {
+    if (periodoTipo === 'diario') {
+      return {
+        periodoTitulo: formatearFechaLarga(fechaDiaria),
+        archivoSlug: fechaDiaria,
+        tituloDesglose: 'Relevos por programa del día',
+      };
+    }
+    if (periodoTipo === 'semanal') {
+      return {
+        periodoTitulo: `Semana ${semanaSeleccionada.etiqueta} (${semanaSeleccionada.lunes.slice(0, 4)})`,
+        archivoSlug: semanaSeleccionada.lunes,
+        tituloDesglose: 'Relevos por día (Lunes a Sábado)',
+      };
+    }
+    if (periodoTipo === 'anual') {
+      return {
+        periodoTitulo: `Año ${anioSeleccionado}`,
+        archivoSlug: anioSeleccionado,
+        tituloDesglose: `Relevos por mes (${anioSeleccionado})`,
+      };
+    }
+    return {
+      periodoTitulo: formatearMesAnio(mesSeleccionado),
+      archivoSlug: mesSeleccionado,
+      tituloDesglose: 'Relevos por semana',
+    };
+  }, [periodoTipo, fechaDiaria, semanaSeleccionada, mesSeleccionado, anioSeleccionado]);
+
+  // Relevos filtrados al periodo elegido
+  const relevosPeriodo = useMemo(() => {
+    const filtrados = relevos.filter((r) => {
+      if (!r.fecha) return false;
+      if (periodoTipo === 'diario') return r.fecha === fechaDiaria;
+      if (periodoTipo === 'semanal') {
+        return (
+          r.fecha >= semanaSeleccionada.lunes &&
+          r.fecha <= semanaSeleccionada.domingo
+        );
+      }
+      if (periodoTipo === 'anual') return r.fecha.startsWith(`${anioSeleccionado}-`);
+      return getMesKey(r.fecha) === mesSeleccionado;
+    });
+    return ordenarRelevosRecientePrimero(filtrados);
+  }, [
+    relevos,
+    periodoTipo,
+    fechaDiaria,
+    semanaSeleccionada,
+    mesSeleccionado,
+    anioSeleccionado,
+  ]);
+
+  // KPIs operativos + nómina
+  const resumenPeriodo = useMemo(() => {
+    let cubiertos = 0;
+    let pendientes = 0;
+    let sinCubrir = 0;
+    let horasTotales = 0;
+    let remunerados = 0;
+    let noRemunerados = 0;
+    let horasRemuneradas = 0;
+    let horasNoRemuneradas = 0;
+
+    for (const r of relevosPeriodo) {
+      const dur = calcularDuracionHoras(r.horaInicio, r.horaFin);
+      if (r.estado === 'Cubierto') {
+        cubiertos += 1;
+        horasTotales += dur;
+      } else if (r.estado === 'Pendiente') {
+        pendientes += 1;
+      } else {
+        sinCubrir += 1;
+      }
+
+      if (obtenerTipoRemuneracion(r) === 'Remunerado') {
+        remunerados += 1;
+        horasRemuneradas += dur;
+      } else {
+        noRemunerados += 1;
+        horasNoRemuneradas += dur;
+      }
+    }
+
+    return {
+      total: relevosPeriodo.length,
+      cubiertos,
+      pendientes,
+      sinCubrir,
+      horasTotales: Math.round(horasTotales * 100) / 100,
+      remunerados,
+      noRemunerados,
+      horasRemuneradas: Math.round(horasRemuneradas * 100) / 100,
+      horasNoRemuneradas: Math.round(horasNoRemuneradas * 100) / 100,
+    };
+  }, [relevosPeriodo]);
+
+  // Equidad por presentador en el periodo
+  const resumenPresentadores = useMemo(() => {
+    const stats = calcularEstadisticasPresentadores(presentadores, relevosPeriodo);
+    return stats
+      .filter((s) => s.relevosHechos > 0 || s.vecesRelevado > 0)
+      .sort((a, b) => {
+        if (b.horasCubiertas !== a.horasCubiertas) {
+          return b.horasCubiertas - a.horasCubiertas;
+        }
+        return b.saldoEquidad - a.saldoEquidad;
+      });
+  }, [presentadores, relevosPeriodo]);
+
+  // Consolidado para Recursos Humanos (Nómina)
+  const resumenNomina = useMemo(
+    () => calcularResumenRecursosHumanos(relevosPeriodo),
+    [relevosPeriodo]
+  );
+
+  const nominaFiltrada = useMemo(() => {
+    if (filtroRRHH === 'descuento') {
+      return resumenNomina.filter((r) => r.evaluarDescuento);
+    }
+    if (filtroRRHH === 'remunerado') {
+      return resumenNomina.filter((r) => r.ausenciasRemuneradas > 0);
+    }
+    return resumenNomina;
+  }, [resumenNomina, filtroRRHH]);
+
+  const programasSinResolver = useMemo(
+    () => relevosPeriodo.filter((r) => r.estado !== 'Cubierto'),
+    [relevosPeriodo]
+  );
+
+  // Gráfica 1 dinámica según granularidad (Diario / Semanal / Mensual / Anual)
+  const desgloseGrafica: DesgloseBarraReporte[] = useMemo(() => {
+    if (periodoTipo === 'diario') {
+      const mapa = new Map<string, DesgloseBarraReporte>();
+      for (const r of relevosPeriodo) {
+        const key = `${r.horaInicio}-${r.programaNombre}`;
+        const actual = mapa.get(key) || {
+          etiqueta: r.programaNombre.slice(0, 14),
+          cubiertos: 0,
+          pendientes: 0,
+          sinCubrir: 0,
+          total: 0,
+        };
+        if (r.estado === 'Cubierto') actual.cubiertos += 1;
+        else if (r.estado === 'Pendiente') actual.pendientes += 1;
+        else actual.sinCubrir += 1;
+        actual.total += 1;
+        mapa.set(key, actual);
+      }
+      return Array.from(mapa.values());
+    }
+
+    if (periodoTipo === 'semanal') {
+      const dias = getDiasLaboralesSemana(fechaSemanal);
+      return dias.map((d) => {
+        const delDia = relevosPeriodo.filter((r) => r.fecha === d.fecha);
+        return {
+          etiqueta: d.diaCorto,
+          cubiertos: delDia.filter((r) => r.estado === 'Cubierto').length,
+          pendientes: delDia.filter((r) => r.estado === 'Pendiente').length,
+          sinCubrir: delDia.filter((r) => r.estado === 'Sin cubrir').length,
+          total: delDia.length,
+        };
+      });
+    }
+
+    if (periodoTipo === 'anual') {
+      const meses = Array.from({ length: 12 }, (_, idx) => {
+        const mesNum = String(idx + 1).padStart(2, '0');
+        const mesKey = `${anioSeleccionado}-${mesNum}`;
+        const delMes = relevosPeriodo.filter((r) => getMesKey(r.fecha) === mesKey);
+        return {
+          etiqueta: formatearMesCorto(mesKey),
+          cubiertos: delMes.filter((r) => r.estado === 'Cubierto').length,
+          pendientes: delMes.filter((r) => r.estado === 'Pendiente').length,
+          sinCubrir: delMes.filter((r) => r.estado === 'Sin cubrir').length,
+          total: delMes.length,
+        };
+      });
+      return meses;
+    }
+
+    // Mensual: desglose por semana
+    const mapa = new Map<string, { lunes: string } & DesgloseBarraReporte>();
+    for (const r of relevosPeriodo) {
+      const sem = getSemanaRango(r.fecha);
+      const actual = mapa.get(sem.lunes) || {
+        lunes: sem.lunes,
+        etiqueta: sem.etiqueta,
+        cubiertos: 0,
+        pendientes: 0,
+        sinCubrir: 0,
+        total: 0,
+      };
+      if (r.estado === 'Cubierto') actual.cubiertos += 1;
+      else if (r.estado === 'Pendiente') actual.pendientes += 1;
+      else actual.sinCubrir += 1;
+      actual.total += 1;
+      mapa.set(sem.lunes, actual);
+    }
+    return Array.from(mapa.values())
+      .sort((a, b) => a.lunes.localeCompare(b.lunes))
+      .map(({ lunes: _lunes, ...rest }) => rest);
+  }, [periodoTipo, relevosPeriodo, fechaSemanal, anioSeleccionado]);
+
+  // Gráfica 2: Top presentadores con más horas cubiertas
+  const topPresentadoresHoras = useMemo(
+    () => resumenPresentadores.filter((p) => p.horasCubiertas > 0).slice(0, 7),
+    [resumenPresentadores]
+  );
+
+  // Gráfica 3: Motivos de ausencia
+  const datosPorMotivo = useMemo(() => {
+    const conteo = new Map<MotivoRelevo, number>();
+    for (const m of MOTIVOS_ORDEN) conteo.set(m, 0);
+    for (const r of relevosPeriodo) {
+      conteo.set(r.motivo, (conteo.get(r.motivo) || 0) + 1);
+    }
+    return MOTIVOS_ORDEN.map((motivo) => ({
+      motivo,
+      cantidad: conteo.get(motivo) || 0,
+    }));
+  }, [relevosPeriodo]);
+
+  const maxDesglose = Math.max(1, ...desgloseGrafica.map((s) => s.total));
+  const maxHorasPres = Math.max(
+    1,
+    ...topPresentadoresHoras.map((p) => p.horasCubiertas)
+  );
+  const maxMotivo = Math.max(1, ...datosPorMotivo.map((m) => m.cantidad));
+
+  /** Descarga el reporte completo del periodo en PDF */
+  const handleDescargarPDFGeneral = () => {
+    descargarReportePeriodoPDF({
+      periodoTipo,
+      periodoTitulo,
+      archivoSlug,
+      coordinadoraNombre,
+      resumen: resumenPeriodo,
+      tituloDesglose,
+      desgloseGrafica,
+      resumenPresentadores,
+      resumenNomina,
+      programasSinResolver,
+      relevosPeriodo,
+    });
+  };
+
+  /** Descarga el informe dedicado para evaluación de nómina en Recursos Humanos */
+  const handleDescargarPDFRRHH = () => {
+    descargarReporteRecursosHumanosPDF({
+      periodoTipo,
+      periodoTitulo,
+      archivoSlug,
+      coordinadoraNombre,
+      resumen: resumenPeriodo,
+      resumenNomina,
+      relevosPeriodo,
+    });
+  };
+
+  /** Exporta los relevos del periodo seleccionado a CSV para Excel o Google Sheets */
+  const handleDescargarCSVPeriodo = () => {
+    exportarRelevosCSV(
+      relevosPeriodo,
+      `onda-viva-${periodoTipo}-${archivoSlug}`
+    );
+  };
+
+  const handleImprimir = () => {
+    const enIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+
+    try {
+      window.print();
+    } catch {
+      // Ignorar si el navegador restringe window.print
+    }
+
+    if (enIframe) {
+      setAvisoImpresion(true);
+    }
+  };
+
+  const cambiarSemana = (deltaDias: number) => {
+    setFechaSemanal(addDaysISO(parseISODateLocal(fechaSemanal), deltaDias));
+  };
+
+  return (
+    <section className="space-y-6">
+      {/* Barra de controles: Granularidad + Selector + Descargas PDF */}
+      <div className="no-print space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          {/* Selector Diario / Semanal / Mensual / Anual */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1"
+              role="group"
+              aria-label="Tipo de informe por periodo"
+            >
+              {PERIODOS.map((p) => {
+                const activo = periodoTipo === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setPeriodoTipo(p.id)}
+                    className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      activo
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Selector contextual del periodo */}
+            {periodoTipo === 'diario' && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="selector-dia"
+                  className="text-xs font-semibold text-slate-600"
+                >
+                  Día:
+                </label>
+                <input
+                  id="selector-dia"
+                  type="date"
+                  value={fechaDiaria}
+                  onChange={(e) => setFechaDiaria(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-[#F04E2A] focus:outline-none"
+                />
+              </div>
+            )}
+
+            {periodoTipo === 'semanal' && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => cambiarSemana(-7)}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-slate-700 hover:bg-slate-50"
+                  aria-label="Semana anterior"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <input
+                  id="selector-semana"
+                  type="date"
+                  aria-label="Fecha dentro de la semana"
+                  value={fechaSemanal}
+                  onChange={(e) => setFechaSemanal(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-[#F04E2A] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => cambiarSemana(7)}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-slate-700 hover:bg-slate-50"
+                  aria-label="Semana siguiente"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+                <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                  {semanaSeleccionada.etiqueta}
+                </span>
+              </div>
+            )}
+
+            {periodoTipo === 'mensual' && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="selector-mes"
+                  className="text-xs font-semibold text-slate-600"
+                >
+                  Mes:
+                </label>
+                <select
+                  id="selector-mes"
+                  value={mesSeleccionado}
+                  onChange={(e) => setMesSeleccionado(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-[#F04E2A] focus:outline-none"
+                >
+                  {mesesDisponibles.map((m) => (
+                    <option key={m} value={m}>
+                      {formatearMesAnio(m)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {periodoTipo === 'anual' && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="selector-anio"
+                  className="text-xs font-semibold text-slate-600"
+                >
+                  Año:
+                </label>
+                <select
+                  id="selector-anio"
+                  value={anioSeleccionado}
+                  onChange={(e) => setAnioSeleccionado(e.target.value)}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-[#F04E2A] focus:outline-none"
+                >
+                  {aniosDisponibles.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDescargarCSVPeriodo}
+              disabled={relevosPeriodo.length === 0}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-45 whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+              Exportar CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleImprimir}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <Printer className="h-4 w-4" />
+              Imprimir
+            </button>
+            <button
+              type="button"
+              onClick={handleDescargarPDFGeneral}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0B1120] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+            >
+              <FileDown className="h-4 w-4 text-[#F04E2A]" />
+              Descargar PDF
+            </button>
+            <button
+              type="button"
+              onClick={handleDescargarPDFRRHH}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#F04E2A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#d93e1b] whitespace-nowrap shrink-0"
+            >
+              <Briefcase className="h-4 w-4" />
+              PDF RR. HH. (Nómina)
+            </button>
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-500">
+          Periodo evaluado: <strong className="text-slate-800">{periodoTitulo}</strong> ·{' '}
+          <span className="font-mono-num">{relevosPeriodo.length}</span> relevo(s) encontrado(s)
+        </p>
+
+        {avisoImpresion && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            Si el navegador bloquea la ventana de impresión dentro de esta vista previa, haz clic
+            en <strong>Descargar PDF</strong> o <strong>PDF RR. HH. (Nómina)</strong> para guardar
+            el archivo oficial sin restricciones.
+          </p>
+        )}
+      </div>
+
+      {/* Cabecera visible únicamente al imprimir */}
+      <div className="hidden print-only border-b-2 border-slate-900 pb-4 mb-4">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-orange-600">
+              Onda Viva · Emisora Digital Juvenil
+            </p>
+            <h1 className="font-display text-3xl font-bold text-slate-900">
+              Informe de Relevos y Nómina — {periodoTitulo}
+            </h1>
+          </div>
+          <div className="text-right text-xs text-slate-600">
+            <p>
+              Coordinador/a: <strong className="text-slate-900">{coordinadoraNombre}</strong>
+            </p>
+            <p>Emitido el {formatearFechaCorta(hoyISO)}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Tarjetas KPI operativas */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-medium text-slate-500">Total relevos</p>
+          <p className="mt-1 font-mono-num text-2xl font-bold text-slate-900">
+            {resumenPeriodo.total}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-medium text-slate-500">Cubiertos</p>
+          <p className="mt-1 font-mono-num text-2xl font-bold text-emerald-700">
+            {resumenPeriodo.cubiertos}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-medium text-slate-500">Pendientes</p>
+          <p className="mt-1 font-mono-num text-2xl font-bold text-amber-700">
+            {resumenPeriodo.pendientes}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-medium text-slate-500">Sin cubrir</p>
+          <p className="mt-1 font-mono-num text-2xl font-bold text-orange-600">
+            {resumenPeriodo.sinCubrir}
+          </p>
+        </div>
+        <div className="col-span-2 lg:col-span-1 rounded-xl border border-slate-200 bg-white p-4">
+          <p className="text-xs font-medium text-slate-500">Horas cubiertas</p>
+          <p className="mt-1 font-mono-num text-2xl font-bold text-slate-900">
+            {formatearHoras(resumenPeriodo.horasTotales)}
+          </p>
+        </div>
+      </div>
+
+      {/* Resumen Remunerado vs No remunerado */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+              Ausencias remuneradas · Pago normal
+            </p>
+            <p className="mt-1 text-xs text-emerald-900">
+              Permisos cubiertos salarialmente: no generan descuento en nómina al titular.
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="font-mono-num text-2xl font-bold text-emerald-800">
+              {resumenPeriodo.remunerados}
+            </p>
+            <p className="font-mono-num text-xs font-semibold text-emerald-700">
+              {formatearHoras(resumenPeriodo.horasRemuneradas)}
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-red-800">
+              Ausencias no remuneradas · Evaluar descuento RR. HH.
+            </p>
+            <p className="mt-1 text-xs text-red-900">
+              Tiempo no pagado al titular; pasa al informe para evaluación de descuento en nómina.
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="font-mono-num text-2xl font-bold text-red-800">
+              {resumenPeriodo.noRemunerados}
+            </p>
+            <p className="font-mono-num text-xs font-semibold text-red-700">
+              {formatearHoras(resumenPeriodo.horasNoRemuneradas)}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Gráficas visuales dinámicas según periodo */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 print-break-inside-avoid">
+        {/* Gráfica 1 */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                {tituloDesglose}
+              </h3>
+              <p className="text-xs text-slate-500">{periodoTitulo}</p>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-sm bg-slate-900" />
+                Cubiertos
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />
+                Pendientes
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-sm bg-orange-600" />
+                Sin cubrir
+              </span>
+            </div>
+          </div>
+
+          {desgloseGrafica.length === 0 || resumenPeriodo.total === 0 ? (
+            <p className="py-10 text-center text-xs text-slate-500">
+              No hay relevos registrados en este periodo.
+            </p>
+          ) : (
+            <div className="mt-5 overflow-x-auto">
+              <svg
+                viewBox={`0 0 ${Math.max(360, desgloseGrafica.length * 64)} 190`}
+                className="w-full min-w-[320px] h-52 overflow-visible"
+                role="img"
+                aria-label={tituloDesglose}
+              >
+                {[0, 0.5, 1].map((frac, idx) => {
+                  const y = 145 - frac * 115;
+                  return (
+                    <line
+                      key={idx}
+                      x1="8"
+                      x2={Math.max(350, desgloseGrafica.length * 64 - 8)}
+                      y1={y}
+                      y2={y}
+                      stroke="#e2e8f0"
+                      strokeDasharray={frac > 0 ? '3 3' : undefined}
+                    />
+                  );
+                })}
+
+                {desgloseGrafica.map((item, i) => {
+                  const gap = Math.max(54, Math.floor(Math.max(360, desgloseGrafica.length * 64) / desgloseGrafica.length));
+                  const barW = Math.min(34, gap - 18);
+                  const x = i * gap + (gap - barW) / 2;
+                  const hCub = (item.cubiertos / maxDesglose) * 115;
+                  const hPen = (item.pendientes / maxDesglose) * 115;
+                  const hSin = (item.sinCubrir / maxDesglose) * 115;
+
+                  const yCub = 145 - hCub;
+                  const yPen = yCub - hPen;
+                  const ySin = yPen - hSin;
+
+                  return (
+                    <g key={`${item.etiqueta}-${i}`}>
+                      {item.cubiertos > 0 && (
+                        <rect
+                          x={x}
+                          y={yCub}
+                          width={barW}
+                          height={hCub}
+                          rx={item.pendientes === 0 && item.sinCubrir === 0 ? 4 : 0}
+                          fill="#0f172a"
+                        />
+                      )}
+                      {item.pendientes > 0 && (
+                        <rect
+                          x={x}
+                          y={yPen}
+                          width={barW}
+                          height={hPen}
+                          fill="#fbbf24"
+                        />
+                      )}
+                      {item.sinCubrir > 0 && (
+                        <rect
+                          x={x}
+                          y={ySin}
+                          width={barW}
+                          height={hSin}
+                          rx="4"
+                          fill="#ea580c"
+                        />
+                      )}
+                      {item.total > 0 && (
+                        <text
+                          x={x + barW / 2}
+                          y={ySin - 6}
+                          textAnchor="middle"
+                          className="fill-slate-800 text-[11px] font-bold"
+                        >
+                          {item.total}
+                        </text>
+                      )}
+                      <text
+                        x={x + barW / 2}
+                        y={166}
+                        textAnchor="middle"
+                        className="fill-slate-500 text-[10.5px]"
+                      >
+                        {item.etiqueta}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          )}
+        </div>
+
+        {/* Gráfica 2: Top presentadores con más horas cubiertas */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <h3 className="text-base font-bold text-slate-900">
+            Presentadores con más horas cubiertas
+          </h3>
+          <p className="text-xs text-slate-500">Acumulado · {periodoTitulo}</p>
+
+          {topPresentadoresHoras.length === 0 ? (
+            <p className="py-10 text-center text-xs text-slate-500">
+              Aún no hay horas cubiertas en este periodo.
+            </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {topPresentadoresHoras.map((item) => {
+                const porcentaje = Math.max(
+                  6,
+                  Math.round((item.horasCubiertas / maxHorasPres) * 100)
+                );
+                return (
+                  <div key={item.presentador.id} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-800">
+                        {item.presentador.nombre}
+                      </span>
+                      <span className="font-mono-num font-semibold text-slate-700">
+                        {formatearHoras(item.horasCubiertas)} ({item.relevosHechos} rel.)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-orange-600 transition-all"
+                        style={{ width: `${porcentaje}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Gráfica 3: Tipos de permiso y novedades */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 print-break-inside-avoid">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Relevos por tipo de permiso · {periodoTitulo}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Permisos y novedades reportados por los presentadores titulares
+            </p>
+          </div>
+          <span className="text-xs font-mono-num font-semibold text-slate-600">
+            {resumenPeriodo.total} registro(s)
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {datosPorMotivo.map((m) => {
+            const pct = Math.round((m.cantidad / maxMotivo) * 100);
+            return (
+              <div
+                key={m.motivo}
+                className="rounded-lg border border-slate-100 bg-slate-50/70 p-3 space-y-2"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800">{m.motivo}</span>
+                  <span className="font-mono-num text-sm font-bold text-slate-900">
+                    {m.cantidad}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className="h-full rounded-full bg-slate-900"
+                    style={{ width: `${m.cantidad > 0 ? Math.max(10, pct) : 0}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* INFORME DEDICADO PARA RECURSOS HUMANOS · EVALUACIÓN DE NÓMINA */}
+      <div className="overflow-hidden rounded-xl border border-slate-300 bg-white print-break-inside-avoid">
+        <div className="flex flex-col gap-3 border-b border-slate-200 bg-[#0B1120] px-5 py-4 text-white sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#F04E2A]">
+              Área de Recursos Humanos · Nómina
+            </p>
+            <h3 className="font-display text-2xl font-bold text-white">
+              Informe para evaluación de descuentos · {periodoTitulo}
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-300">
+              Las ausencias <strong className="text-emerald-300">Remuneradas</strong> se pagan
+              normal; las <strong className="text-red-300">No remuneradas</strong> pasan a
+              evaluación de descuento en nómina.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDescargarPDFRRHH}
+            className="no-print inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg bg-[#F04E2A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#d93e1b] whitespace-nowrap"
+          >
+            <FileDown className="h-4 w-4" />
+            Descargar PDF RR. HH.
+          </button>
+        </div>
+
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 p-1">
+            <button
+              type="button"
+              onClick={() => setFiltroRRHH('todos')}
+              className={`min-h-[32px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                filtroRRHH === 'todos'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Todos ({resumenNomina.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltroRRHH('descuento')}
+              className={`min-h-[32px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                filtroRRHH === 'descuento'
+                  ? 'bg-white text-red-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Por evaluar descuento ({resumenNomina.filter((r) => r.evaluarDescuento).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltroRRHH('remunerado')}
+              className={`min-h-[32px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                filtroRRHH === 'remunerado'
+                  ? 'bg-white text-emerald-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Con pago normal ({resumenNomina.filter((r) => r.ausenciasRemuneradas > 0).length})
+            </button>
+          </div>
+          <span className="text-xs text-slate-500">
+            Total horas a evaluar para descuento:{' '}
+            <strong className="font-mono-num text-red-700">
+              {formatearHoras(resumenPeriodo.horasNoRemuneradas)}
+            </strong>
+          </span>
+        </div>
+
+        {nominaFiltrada.length === 0 ? (
+          <p className="p-6 text-center text-xs text-slate-500">
+            No hay novedades salariales con este filtro en el periodo seleccionado.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th className="px-4 py-3 font-semibold">Presentador titular</th>
+                  <th className="px-4 py-3 font-semibold text-right">Ausencias totales</th>
+                  <th className="px-4 py-3 font-semibold text-right">Remuneradas (Pago normal)</th>
+                  <th className="px-4 py-3 font-semibold text-right">No remuneradas (Sin pago)</th>
+                  <th className="px-4 py-3 font-semibold text-right">Turnos sin cubrir</th>
+                  <th className="px-4 py-3 font-semibold text-right">Concepto para RR. HH.</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {nominaFiltrada.map((row) => (
+                  <tr key={row.titularId} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 font-semibold text-slate-900">
+                      {row.titularNombre}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num">
+                      {row.totalAusencias}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num text-emerald-700">
+                      {row.ausenciasRemuneradas} ({formatearHoras(row.horasRemuneradas)})
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num font-semibold text-red-700">
+                      {row.ausenciasNoRemuneradas} ({formatearHoras(row.horasNoRemuneradas)})
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num text-slate-700">
+                      {row.vecesSinCubrir}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold">
+                      {row.evaluarDescuento ? (
+                        <span className="text-red-700">
+                          Evaluar descuento ({formatearHoras(row.horasNoRemuneradas)})
+                        </span>
+                      ) : (
+                        <span className="text-emerald-700">Pago normal · sin descuento</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Tabla de horas cubiertas y saldo de equidad */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white print-break-inside-avoid">
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <h3 className="text-sm font-bold text-slate-900">
+            Horas cubiertas y saldo de equidad por presentador · {periodoTitulo}
+          </h3>
+        </div>
+        {resumenPresentadores.length === 0 ? (
+          <p className="p-6 text-center text-xs text-slate-500">
+            No hay movimientos de presentadores en este periodo.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th className="px-3 py-2.5 font-semibold">Presentador</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Relevos cubiertos</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Horas cubiertas</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Veces relevado</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Saldo equidad</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {resumenPresentadores.map((st) => (
+                  <tr key={st.presentador.id}>
+                    <td className="px-3 py-2 font-semibold text-slate-900">
+                      {st.presentador.nombre}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono-num">
+                      {st.relevosHechos}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono-num">
+                      {formatearHoras(st.horasCubiertas)}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono-num">
+                      {st.vecesRelevado}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono-num font-bold">
+                      <span
+                        className={
+                          st.saldoEquidad > 0
+                            ? 'text-emerald-700'
+                            : st.saldoEquidad < 0
+                            ? 'text-orange-600'
+                            : 'text-slate-500'
+                        }
+                      >
+                        {st.saldoEquidad > 0 ? `+${st.saldoEquidad}` : st.saldoEquidad}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Programas pendientes o sin cubrir */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 print-break-inside-avoid">
+        <h3 className="text-base font-bold text-slate-900">
+          Programas pendientes o sin cubrir · {periodoTitulo}
+        </h3>
+        {programasSinResolver.length === 0 ? (
+          <p className="mt-2 text-xs text-emerald-700 font-medium">
+            Todos los programas registrados en este periodo quedaron cubiertos.
+          </p>
+        ) : (
+          <div className="mt-3 divide-y divide-slate-100">
+            {programasSinResolver.map((r) => (
+              <div
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-slate-900">
+                    {r.programaNombre}
+                  </span>{' '}
+                  ·{' '}
+                  <span className="font-mono-num text-slate-600">
+                    {formatearFechaCorta(r.fecha)} (
+                    {formatearRangoHorario(r.horaInicio, r.horaFin)})
+                  </span>{' '}
+                  · Titular: {r.titularNombre} ·{' '}
+                  <span
+                    className={
+                      obtenerTipoRemuneracion(r) === 'Remunerado'
+                        ? 'text-emerald-700 font-semibold'
+                        : 'text-red-700 font-semibold'
+                    }
+                  >
+                    {obtenerTipoRemuneracion(r)}
+                  </span>
+                </div>
+                <StatusBadge estado={r.estado} detallado />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Detalle tabular para el reporte */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white print-break-inside-avoid">
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <h3 className="text-sm font-bold text-slate-900">
+            Detalle completo de relevos · {periodoTitulo} ({relevosPeriodo.length})
+          </h3>
+        </div>
+        {relevosPeriodo.length === 0 ? (
+          <p className="p-6 text-center text-xs text-slate-500">
+            Sin registros en el periodo seleccionado.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th className="px-3 py-2.5 font-semibold">Fecha</th>
+                  <th className="px-3 py-2.5 font-semibold">Programa</th>
+                  <th className="px-3 py-2.5 font-semibold">Horario</th>
+                  <th className="px-3 py-2.5 font-semibold">Titular</th>
+                  <th className="px-3 py-2.5 font-semibold">Relevo</th>
+                  <th className="px-3 py-2.5 font-semibold">Tipo de permiso</th>
+                  <th className="px-3 py-2.5 font-semibold">Nómina</th>
+                  <th className="px-3 py-2.5 font-semibold">Estado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {relevosPeriodo.map((r) => {
+                  const rem = obtenerTipoRemuneracion(r);
+                  return (
+                    <tr key={r.id}>
+                      <td className="px-3 py-2 font-mono-num whitespace-nowrap">
+                        {formatearFechaCorta(r.fecha)}
+                      </td>
+                      <td className="px-3 py-2 font-semibold text-slate-900">
+                        {r.programaNombre}
+                      </td>
+                      <td className="px-3 py-2 font-mono-num whitespace-nowrap">
+                        {formatearRangoHorario(r.horaInicio, r.horaFin)}
+                      </td>
+                      <td className="px-3 py-2">{r.titularNombre}</td>
+                      <td className="px-3 py-2 font-medium">
+                        {r.relevoNombre || '—'}
+                      </td>
+                      <td className="px-3 py-2">{r.motivo}</td>
+                      <td
+                        className={`px-3 py-2 font-semibold whitespace-nowrap ${
+                          rem === 'Remunerado' ? 'text-emerald-700' : 'text-red-700'
+                        }`}
+                      >
+                        {rem}
+                      </td>
+                      <td className="px-3 py-2 font-semibold">{r.estado}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};

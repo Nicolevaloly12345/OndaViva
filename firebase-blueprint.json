@@ -1,0 +1,304 @@
+{
+  "entities": {
+    "CoordinadorPerfil": {
+      "title": "CoordinadorPerfil",
+      "description": "Perfil y preferencias privadas de sesión del coordinador/a en Onda Viva.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "tourVisto": {
+          "type": "boolean"
+        },
+        "miPresentadorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "inicializado": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "nombre",
+        "email",
+        "tourVisto",
+        "miPresentadorId",
+        "inicializado",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Presentador": {
+      "title": "Presentador",
+      "description": "Integrante del equipo de presentadores de Onda Viva.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "especialidad": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "activo": {
+          "type": "boolean"
+        },
+        "orden": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "nombre",
+        "especialidad",
+        "activo",
+        "orden",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Programa": {
+      "title": "Programa",
+      "description": "Programa radial dentro del horario tradicional de Onda Viva.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "horaInicio": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "horaFin": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "dias": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "titularDefaultId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "nombre",
+        "horaInicio",
+        "horaFin",
+        "dias",
+        "titularDefaultId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Relevo": {
+      "title": "Relevo",
+      "description": "Registro oficial de ausencia y relevo con estado, nómina y auditoría.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fecha": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "programaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "programaNombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "horaInicio": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "horaFin": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        "titularId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "titularNombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "relevoId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "relevoNombre": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "motivo": {
+          "type": "string",
+          "maxLength": 40,
+          "enum": [
+            "Enfermedad",
+            "Cita médica",
+            "Calamidad",
+            "Licencia o luto",
+            "Comisión de emisora",
+            "Capacitación / Evento",
+            "Diligencia personal",
+            "Estudio / Académico",
+            "Viaje / Asunto familiar",
+            "Vacaciones / Descanso",
+            "Otro",
+            "Permiso"
+          ]
+        },
+        "tipoRemuneracion": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["Remunerado", "No remunerado"]
+        },
+        "estado": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["Pendiente", "Cubierto", "Sin cubrir"]
+        },
+        "observaciones": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "creadoEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "creadoPor": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "actualizadoPor": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "actualizadoEn": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "historial": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "fecha",
+        "programaId",
+        "programaNombre",
+        "horaInicio",
+        "horaFin",
+        "titularId",
+        "titularNombre",
+        "relevoId",
+        "relevoNombre",
+        "motivo",
+        "tipoRemuneracion",
+        "estado",
+        "observaciones",
+        "creadoEn",
+        "historial",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/CoordinadorPerfil" },
+      "description": "Perfil privado de la cuenta de coordinador/a autenticado."
+    },
+    "/users/{userId}/presentadores/{presentadorId}": {
+      "schema": { "$ref": "#/entities/Presentador" },
+      "description": "Catálogo de presentadores del espacio de coordinación."
+    },
+    "/users/{userId}/programas/{programaId}": {
+      "schema": { "$ref": "#/entities/Programa" },
+      "description": "Parrilla de programas del espacio de coordinación."
+    },
+    "/users/{userId}/relevos/{relevoId}": {
+      "schema": { "$ref": "#/entities/Relevo" },
+      "description": "Bitácora de relevos y novedades de nómina del espacio de coordinación."
+    }
+  }
+}

@@ -1,0 +1,583 @@
+/**
+ * Motor de reglas de negocio de Onda Viva:
+ * - Validación de relevos (campos obligatorios, titular distinto, tope 3/semana, horario tradicional)
+ * - Detección de choques de horario
+ * - Sugerencia automática de reemplazos según equidad y carga
+ * - Consolidado salarial para Recursos Humanos (Remunerado vs No remunerado)
+ */
+import {
+  BackupData,
+  ChoqueHorario,
+  EstadisticaPresentador,
+  FiltrosBitacora,
+  MotivoRelevo,
+  Presentador,
+  Programa,
+  Relevo,
+  SugerenciaRelevo,
+  TipoRemuneracion,
+} from '../types/bitacora';
+import {
+  calcularDuracionHoras,
+  formatearFechaLarga,
+  formatearRangoHorario,
+  getSemanaRango,
+  parseISODateLocal,
+  programaEmiteEnDia,
+  timeToMinutes,
+  toISODateLocal,
+  validarHorarioTradicional,
+} from './dateUtils';
+
+export const MAX_RELEVOS_POR_SEMANA = 3;
+
+/** Ordena los relevos del más reciente al más antiguo (fecha desc, horaInicio desc) */
+export function ordenarRelevosRecientePrimero(relevos: Relevo[]): Relevo[] {
+  return [...relevos].sort((a, b) => {
+    if (a.fecha !== b.fecha) {
+      return b.fecha.localeCompare(a.fecha);
+    }
+    if (a.horaInicio !== b.horaInicio) {
+      return b.horaInicio.localeCompare(a.horaInicio);
+    }
+    return b.creadoEn.localeCompare(a.creadoEn);
+  });
+}
+
+/** Cuenta cuántos relevos cubiertos ha realizado un presentador en la semana de una fecha dada */
+export function contarRelevosEnSemana(
+  relevos: Relevo[],
+  presentadorId: string,
+  fechaISO: string,
+  excluirRelevoId?: string
+): number {
+  if (!presentadorId || !fechaISO) return 0;
+  const { lunes, domingo } = getSemanaRango(fechaISO);
+  return relevos.filter(
+    (r) =>
+      r.id !== excluirRelevoId &&
+      r.estado === 'Cubierto' &&
+      r.relevoId === presentadorId &&
+      r.fecha >= lunes &&
+      r.fecha <= domingo
+  ).length;
+}
+
+/** Detecta si dos intervalos de tiempo en HH:mm se superponen */
+export function seCruzanHorarios(
+  inicioA: string,
+  finA: string,
+  inicioB: string,
+  finB: string
+): boolean {
+  const a1 = timeToMinutes(inicioA);
+  const a2 = timeToMinutes(finA);
+  const b1 = timeToMinutes(inicioB);
+  const b2 = timeToMinutes(finB);
+  return a1 < b2 && b1 < a2;
+}
+
+/**
+ * Busca si un presentador ya tiene un relevo asignado que se cruce en fecha y hora.
+ */
+export function buscarChoqueParaCandidato(
+  relevos: Relevo[],
+  presentadorId: string,
+  fecha: string,
+  horaInicio: string,
+  horaFin: string,
+  excluirRelevoId?: string
+): Relevo | undefined {
+  if (!presentadorId || !fecha || !horaInicio || !horaFin) return undefined;
+  return relevos.find(
+    (r) =>
+      r.id !== excluirRelevoId &&
+      r.fecha === fecha &&
+      r.estado === 'Cubierto' &&
+      r.relevoId === presentadorId &&
+      seCruzanHorarios(horaInicio, horaFin, r.horaInicio, r.horaFin)
+  );
+}
+
+/**
+ * Detecta todos los choques de horario en la bitácora completa (Nivel 3).
+ * Avisa cuando un mismo presentador queda asignado como relevo en dos programas que se cruzan.
+ */
+export function detectarChoquesHorario(relevos: Relevo[]): ChoqueHorario[] {
+  const cubiertos = relevos.filter((r) => r.estado === 'Cubierto' && r.relevoId);
+  const choques: ChoqueHorario[] = [];
+  const paresVistos = new Set<string>();
+
+  for (let i = 0; i < cubiertos.length; i++) {
+    for (let j = i + 1; j < cubiertos.length; j++) {
+      const a = cubiertos[i];
+      const b = cubiertos[j];
+      if (
+        a.relevoId === b.relevoId &&
+        a.fecha === b.fecha &&
+        seCruzanHorarios(a.horaInicio, a.horaFin, b.horaInicio, b.horaFin)
+      ) {
+        const key = [a.id, b.id].sort().join('__');
+        if (!paresVistos.has(key)) {
+          paresVistos.add(key);
+          choques.push({
+            id: key,
+            presentadorId: a.relevoId,
+            presentadorNombre: a.relevoNombre,
+            fecha: a.fecha,
+            relevoA: a,
+            relevoB: b,
+          });
+        }
+      }
+    }
+  }
+
+  return choques.sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+
+export interface ValidacionResultado {
+  valido: boolean;
+  errores: string[];
+  advertenciaChoque: Relevo | null;
+}
+
+/**
+ * Valida un relevo antes de guardarlo según las reglas de Nivel 1 y Nivel 3.
+ */
+export function validarRelevo(
+  candidato: {
+    id?: string;
+    fecha: string;
+    programaNombre: string;
+    horaInicio: string;
+    horaFin: string;
+    titularId: string;
+    relevoId: string;
+    estado: Relevo['estado'];
+  },
+  relevosExistentes: Relevo[]
+): ValidacionResultado {
+  const errores: string[] = [];
+
+  if (!candidato.fecha) {
+    errores.push('La fecha del relevo es obligatoria.');
+  }
+  if (!candidato.programaNombre.trim()) {
+    errores.push('Debes seleccionar o indicar un programa.');
+  }
+  if (!candidato.titularId) {
+    errores.push('Debes seleccionar al presentador titular que falta.');
+  }
+  if (!candidato.estado) {
+    errores.push('Debes elegir el estado del relevo.');
+  }
+  if (!candidato.horaInicio || !candidato.horaFin) {
+    errores.push('La hora de inicio y la hora de fin son obligatorias.');
+  } else if (timeToMinutes(candidato.horaFin) <= timeToMinutes(candidato.horaInicio)) {
+    errores.push('La hora de fin debe ser posterior a la hora de inicio.');
+  } else if (candidato.fecha) {
+    const resHorario = validarHorarioTradicional(
+      candidato.fecha,
+      candidato.horaInicio,
+      candidato.horaFin
+    );
+    if (!resHorario.valido && resHorario.mensaje) {
+      errores.push(resHorario.mensaje);
+    }
+  }
+
+  if (candidato.estado === 'Cubierto') {
+    if (!candidato.relevoId) {
+      errores.push('Si el estado es "Cubierto", debes elegir al presentador de relevo.');
+    } else if (candidato.relevoId === candidato.titularId) {
+      errores.push('El presentador titular y el de relevo no pueden ser la misma persona.');
+    } else if (candidato.fecha) {
+      const cantidadSemana = contarRelevosEnSemana(
+        relevosExistentes,
+        candidato.relevoId,
+        candidato.fecha,
+        candidato.id
+      );
+      if (cantidadSemana >= MAX_RELEVOS_POR_SEMANA) {
+        errores.push(
+          `Este presentador ya cubrió ${MAX_RELEVOS_POR_SEMANA} relevos en esa semana y debe descansar. Elige otra sugerencia disponible.`
+        );
+      }
+    }
+  }
+
+  const advertenciaChoque =
+    candidato.estado === 'Cubierto' && candidato.relevoId && candidato.fecha
+      ? buscarChoqueParaCandidato(
+          relevosExistentes,
+          candidato.relevoId,
+          candidato.fecha,
+          candidato.horaInicio,
+          candidato.horaFin,
+          candidato.id
+        ) ?? null
+      : null;
+
+  return {
+    valido: errores.length === 0,
+    errores,
+    advertenciaChoque,
+  };
+}
+
+/**
+ * Calcula estadísticas completas y saldo de equidad por presentador (Niveles 1, 2 y 3).
+ */
+export function calcularEstadisticasPresentadores(
+  presentadores: Presentador[],
+  relevos: Relevo[],
+  fechaReferenciaISO?: string
+): EstadisticaPresentador[] {
+  const refISO = fechaReferenciaISO || toISODateLocal(new Date());
+  const { lunes, domingo } = getSemanaRango(refISO);
+
+  return presentadores.map((p) => {
+    let relevosHechos = 0;
+    let horasCubiertas = 0;
+    let vecesRelevado = 0;
+    let relevosSemanaActual = 0;
+
+    for (const r of relevos) {
+      if (r.titularId === p.id) {
+        vecesRelevado += 1;
+      }
+      if (r.estado === 'Cubierto' && r.relevoId === p.id) {
+        relevosHechos += 1;
+        horasCubiertas += calcularDuracionHoras(r.horaInicio, r.horaFin);
+        if (r.fecha >= lunes && r.fecha <= domingo) {
+          relevosSemanaActual += 1;
+        }
+      }
+    }
+
+    return {
+      presentador: p,
+      relevosHechos,
+      horasCubiertas: Math.round(horasCubiertas * 100) / 100,
+      vecesRelevado,
+      relevosSemanaActual,
+      saldoEquidad: relevosHechos - vecesRelevado,
+    };
+  });
+}
+
+/**
+ * Motor de sugerencia inteligente de relevos (Nivel 1 #5).
+ * Filtra quienes no pueden (titular, inactivos, >=3 en la semana, con choque horario)
+ * y ordena priorizando equidad y disponibilidad.
+ */
+export function sugerirRelevosDisponibles(
+  presentadores: Presentador[],
+  programas: Programa[],
+  relevos: Relevo[],
+  params: {
+    fecha: string;
+    horaInicio: string;
+    horaFin: string;
+    titularId: string;
+    excluirRelevoId?: string;
+    evitarPresentadorId?: string;
+  }
+): SugerenciaRelevo[] {
+  const stats = calcularEstadisticasPresentadores(presentadores, relevos, params.fecha);
+  const statsMap = new Map(stats.map((s) => [s.presentador.id, s]));
+
+  const candidatos: SugerenciaRelevo[] = [];
+
+  for (const p of presentadores) {
+    if (!p.activo) continue;
+    if (p.id === params.titularId) continue;
+    if (params.evitarPresentadorId && p.id === params.evitarPresentadorId) continue;
+
+    const relevosSemana = contarRelevosEnSemana(
+      relevos,
+      p.id,
+      params.fecha,
+      params.excluirRelevoId
+    );
+    if (relevosSemana >= MAX_RELEVOS_POR_SEMANA) continue;
+
+    const choque = buscarChoqueParaCandidato(
+      relevos,
+      p.id,
+      params.fecha,
+      params.horaInicio,
+      params.horaFin,
+      params.excluirRelevoId
+    );
+    if (choque) continue;
+
+    // Verificar si tiene un programa fijo propio en esa misma franja horaria y día
+    const diaSemana = parseISODateLocal(params.fecha).getDay();
+    const tieneProgramaHabitualEnFranja = programas.some(
+      (prog) =>
+        prog.titularDefaultId === p.id &&
+        programaEmiteEnDia(prog.dias, diaSemana) &&
+        seCruzanHorarios(params.horaInicio, params.horaFin, prog.horaInicio, prog.horaFin)
+    );
+
+    const st = statsMap.get(p.id);
+    const saldoEquidad = st ? st.saldoEquidad : 0;
+    const horasTotales = st ? st.horasCubiertas : 0;
+
+    let razon = `${relevosSemana}/3 esta semana`;
+    if (saldoEquidad < 0) {
+      razon = `Saldo ${saldoEquidad} (prioridad equidad) · ${relevosSemana}/3 esta semana`;
+    } else if (relevosSemana === 0) {
+      razon = `Sin relevos esta semana · ${horasTotales} h acumuladas`;
+    }
+
+    candidatos.push({
+      presentador: p,
+      relevosSemana,
+      saldoEquidad,
+      horasTotales,
+      tieneProgramaHabitualEnFranja,
+      razon,
+    });
+  }
+
+  // Ordenar: 1) Sin programa fijo en esa franja, 2) Menos relevos en la semana, 3) Menor saldo de equidad, 4) Menos horas totales
+  return candidatos.sort((a, b) => {
+    if (a.tieneProgramaHabitualEnFranja !== b.tieneProgramaHabitualEnFranja) {
+      return a.tieneProgramaHabitualEnFranja ? 1 : -1;
+    }
+    if (a.relevosSemana !== b.relevosSemana) {
+      return a.relevosSemana - b.relevosSemana;
+    }
+    if (a.saldoEquidad !== b.saldoEquidad) {
+      return a.saldoEquidad - b.saldoEquidad;
+    }
+    return a.horasTotales - b.horasTotales;
+  });
+}
+
+/** Filtra relevos según criterios de Nivel 2 */
+export function filtrarRelevos(relevos: Relevo[], filtros: FiltrosBitacora): Relevo[] {
+  const q = filtros.busqueda.trim().toLowerCase();
+
+  return ordenarRelevosRecientePrimero(relevos).filter((r) => {
+    if (filtros.estado !== 'Todos' && r.estado !== filtros.estado) {
+      return false;
+    }
+    if (filtros.programaId !== 'Todos' && r.programaId !== filtros.programaId) {
+      return false;
+    }
+    if (
+      filtros.presentadorId !== 'Todos' &&
+      r.titularId !== filtros.presentadorId &&
+      r.relevoId !== filtros.presentadorId
+    ) {
+      return false;
+    }
+    if (filtros.fechaDesde && r.fecha < filtros.fechaDesde) {
+      return false;
+    }
+    if (filtros.fechaHasta && r.fecha > filtros.fechaHasta) {
+      return false;
+    }
+    if (q) {
+      const texto = [
+        r.programaNombre,
+        r.titularNombre,
+        r.relevoNombre,
+        r.motivo,
+        r.observaciones,
+        formatearFechaLarga(r.fecha),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!texto.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+
+export interface ResultadoDisponibilidad {
+  disponibles: SugerenciaRelevo[];
+  noDisponibles: {
+    presentador: Presentador;
+    motivo: string;
+    relevosSemana: number;
+  }[];
+}
+
+/**
+ * Evalúa qué presentadores pueden cubrir una fecha y franja horaria específicas
+ * y explica por qué los demás no están disponibles.
+ */
+export function evaluarDisponibilidadTurno(
+  presentadores: Presentador[],
+  programas: Programa[],
+  relevos: Relevo[],
+  params: {
+    fecha: string;
+    horaInicio: string;
+    horaFin: string;
+    titularId?: string;
+  }
+): ResultadoDisponibilidad {
+  const disponibles = sugerirRelevosDisponibles(presentadores, programas, relevos, {
+    fecha: params.fecha,
+    horaInicio: params.horaInicio,
+    horaFin: params.horaFin,
+    titularId: params.titularId || '',
+  });
+  const idsDisponibles = new Set(disponibles.map((d) => d.presentador.id));
+
+  const noDisponibles: ResultadoDisponibilidad['noDisponibles'] = [];
+  for (const p of presentadores) {
+    if (!p.activo) continue;
+    if (idsDisponibles.has(p.id)) continue;
+
+    const relevosSemana = contarRelevosEnSemana(relevos, p.id, params.fecha);
+    if (params.titularId && p.id === params.titularId) {
+      noDisponibles.push({
+        presentador: p,
+        motivo: 'Es el titular ausente de este programa',
+        relevosSemana,
+      });
+    } else if (relevosSemana >= MAX_RELEVOS_POR_SEMANA) {
+      noDisponibles.push({
+        presentador: p,
+        motivo: `En descanso obligatorio (${relevosSemana}/${MAX_RELEVOS_POR_SEMANA} relevos en la semana)`,
+        relevosSemana,
+      });
+    } else {
+      const choque = buscarChoqueParaCandidato(
+        relevos,
+        p.id,
+        params.fecha,
+        params.horaInicio,
+        params.horaFin
+      );
+      noDisponibles.push({
+        presentador: p,
+        motivo: choque
+          ? `Choque con "${choque.programaNombre}" (${formatearRangoHorario(
+              choque.horaInicio,
+              choque.horaFin
+            )})`
+          : 'No disponible en esta franja',
+        relevosSemana,
+      });
+    }
+  }
+
+  return { disponibles, noDisponibles };
+}
+
+/**
+ * Indica si un tipo de permiso/novedad corresponde por defecto a pago normal (Remunerado)
+ * o si requiere evaluación de descuento en nómina (No remunerado).
+ */
+export function esMotivoRemuneradoPorDefecto(motivo: MotivoRelevo): boolean {
+  return (
+    motivo === 'Enfermedad' ||
+    motivo === 'Cita médica' ||
+    motivo === 'Calamidad' ||
+    motivo === 'Licencia o luto' ||
+    motivo === 'Comisión de emisora' ||
+    motivo === 'Capacitación / Evento' ||
+    motivo === 'Vacaciones / Descanso'
+  );
+}
+
+/**
+ * Devuelve si una ausencia es Remunerada o No remunerada (con respaldo para registros antiguos).
+ */
+export function obtenerTipoRemuneracion(relevo: Pick<Relevo, 'motivo' | 'tipoRemuneracion'>): TipoRemuneracion {
+  if (relevo.tipoRemuneracion === 'Remunerado' || relevo.tipoRemuneracion === 'No remunerado') {
+    return relevo.tipoRemuneracion;
+  }
+  return esMotivoRemuneradoPorDefecto(relevo.motivo)
+    ? 'Remunerado'
+    : 'No remunerado';
+}
+
+export interface ResumenNominaPresentador {
+  titularId: string;
+  titularNombre: string;
+  totalAusencias: number;
+  ausenciasRemuneradas: number;
+  horasRemuneradas: number;
+  ausenciasNoRemuneradas: number;
+  horasNoRemuneradas: number;
+  vecesSinCubrir: number;
+  evaluarDescuento: boolean;
+}
+
+/**
+ * Resume las ausencias por presentador titular para evaluación de nómina por Recursos Humanos.
+ * - Remunerado: se paga normal, sin descuento.
+ * - No remunerado: se reporta para que RR. HH. evalúe descuento en nómina.
+ */
+export function calcularResumenRecursosHumanos(
+  relevos: Relevo[]
+): ResumenNominaPresentador[] {
+  const mapa = new Map<string, ResumenNominaPresentador>();
+
+  for (const r of relevos) {
+    const dur = calcularDuracionHoras(r.horaInicio, r.horaFin);
+    const tipo = obtenerTipoRemuneracion(r);
+    const actual = mapa.get(r.titularId) || {
+      titularId: r.titularId,
+      titularNombre: r.titularNombre,
+      totalAusencias: 0,
+      ausenciasRemuneradas: 0,
+      horasRemuneradas: 0,
+      ausenciasNoRemuneradas: 0,
+      horasNoRemuneradas: 0,
+      vecesSinCubrir: 0,
+      evaluarDescuento: false,
+    };
+
+    actual.totalAusencias += 1;
+    if (tipo === 'Remunerado') {
+      actual.ausenciasRemuneradas += 1;
+      actual.horasRemuneradas = Math.round((actual.horasRemuneradas + dur) * 100) / 100;
+    } else {
+      actual.ausenciasNoRemuneradas += 1;
+      actual.horasNoRemuneradas =
+        Math.round((actual.horasNoRemuneradas + dur) * 100) / 100;
+      actual.evaluarDescuento = true;
+    }
+    if (r.estado === 'Sin cubrir') {
+      actual.vecesSinCubrir += 1;
+    }
+
+    mapa.set(r.titularId, actual);
+  }
+
+  return Array.from(mapa.values()).sort((a, b) => {
+    if (b.horasNoRemuneradas !== a.horasNoRemuneradas) {
+      return b.horasNoRemuneradas - a.horasNoRemuneradas;
+    }
+    if (b.totalAusencias !== a.totalAusencias) {
+      return b.totalAusencias - a.totalAusencias;
+    }
+    return a.titularNombre.localeCompare(b.titularNombre);
+  });
+}
+
+/** Valida un archivo JSON de copia de seguridad antes de restaurar */
+export function parsearBackupJSON(rawText: string): BackupData {
+  const parsed = JSON.parse(rawText);
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    !Array.isArray(parsed.presentadores) ||
+    !Array.isArray(parsed.programas) ||
+    !Array.isArray(parsed.relevos)
+  ) {
+    throw new Error('El archivo no tiene el formato válido de copia de seguridad de Onda Viva.');
+  }
+  return parsed as BackupData;
+}
