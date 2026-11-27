@@ -13,8 +13,10 @@ import {
   Compass,
   Database,
   LogOut,
+  Moon,
   Plus,
   Sparkles,
+  Sun,
   Trash2,
 } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
@@ -25,6 +27,7 @@ import {
   PrellenadoTurno,
 } from './components/BuscadorDisponibilidadModal';
 import { ConfirmModal } from './components/ConfirmModal';
+import { MonitorEnVivo } from './components/MonitorEnVivo';
 import { OndaSonoraSVG } from './components/OndaSonoraSVG';
 import { ParrillaSemanalView } from './components/ParrillaSemanalView';
 import { PresentadoresStatsView } from './components/PresentadoresStatsView';
@@ -113,6 +116,23 @@ export default function App() {
   const [avisoToast, setAvisoToast] = useState<string | null>(null);
   const [miPresentadorId, setMiPresentadorId] = useState<string>('');
   const [modoTour, setModoTour] = useState<ModoTour>('cerrado');
+  const [temaOscuro, setTemaOscuro] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('onda_viva_tema') === 'oscuro';
+    } catch {
+      return false;
+    }
+  });
+
+  // Aplicar y guardar preferencia del Modo Cabina Oscuro
+  useEffect(() => {
+    document.documentElement.classList.toggle('tema-cabina-oscuro', temaOscuro);
+    try {
+      localStorage.setItem('onda_viva_tema', temaOscuro ? 'oscuro' : 'claro');
+    } catch {
+      // Silencioso si el almacenamiento está restringido
+    }
+  }, [temaOscuro]);
 
   // Escuchar estado de autenticación persistente en Firebase
   useEffect(() => {
@@ -815,6 +835,28 @@ export default function App() {
               >
                 <button
                   type="button"
+                  onClick={() => setTemaOscuro((prev) => !prev)}
+                  title={
+                    temaOscuro
+                      ? 'Cambiar a modo claro'
+                      : 'Activar Modo Cabina Oscuro para estudio'
+                  }
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-800 whitespace-nowrap"
+                >
+                  {temaOscuro ? (
+                    <>
+                      <Sun className="h-3.5 w-3.5 text-amber-400" />
+                      Modo claro
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="h-3.5 w-3.5 text-[#F04E2A]" />
+                      Modo cabina oscuro
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setModoTour('activo')}
                   className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-800 whitespace-nowrap"
                 >
@@ -851,6 +893,15 @@ export default function App() {
           </div>
         </div>
       </section>
+
+      {/* Monitor en vivo "Al Aire Ahora" con reloj real y cálculo de cambio de turno */}
+      <MonitorEnVivo
+        programas={programas}
+        presentadores={presentadores}
+        relevos={relevos}
+        onEditarRelevo={handleAbrirEditarRelevo}
+        onRegistrarParaPrograma={handleAbrirDesdeParrilla}
+      />
 
       {/* Contenido principal */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">

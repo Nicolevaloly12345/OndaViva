@@ -15,6 +15,7 @@ import {
   Eye,
   FileSpreadsheet,
   History,
+  MessageSquareText,
   Plus,
   RotateCcw,
   Search,
@@ -48,6 +49,10 @@ import {
   obtenerCodigoMotivo,
   obtenerEstadoSoporte,
 } from '../utils/relevoLogic';
+import {
+  generarParteWhatsApp,
+  PeriodoParteWhatsApp,
+} from '../utils/whatsappReport';
 import { StatusBadge } from './StatusBadge';
 
 interface BitacoraViewProps {
@@ -117,6 +122,9 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
   const [avisoCopiado, setAvisoCopiado] = useState(false);
   const [csvDescargado, setCsvDescargado] = useState(false);
   const [selectorMiTurnoAbierto, setSelectorMiTurnoAbierto] = useState(false);
+  const [modalParteAbierto, setModalParteAbierto] = useState(false);
+  const [periodoParte, setPeriodoParte] = useState<PeriodoParteWhatsApp>('hoy');
+  const [parteCopiado, setParteCopiado] = useState(false);
 
   const presentadorAutoMatch = useMemo(() => {
     if (miPresentadorId) {
@@ -178,6 +186,28 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
     exportarRelevosCSV(relevosFiltrados, `onda-viva-bitacora-${fechaSlug}`);
     setCsvDescargado(true);
     setTimeout(() => setCsvDescargado(false), 2500);
+  };
+
+  /** Parte operativo formateado para WhatsApp / Dirección */
+  const parteWhatsApp = useMemo(
+    () =>
+      generarParteWhatsApp({
+        tipo: periodoParte,
+        relevosTodos: relevos,
+        relevosFiltrados,
+        coordinadoraNombre: usuarioNombre,
+      }),
+    [periodoParte, relevos, relevosFiltrados, usuarioNombre]
+  );
+
+  const handleCopiarParteWhatsApp = async () => {
+    try {
+      await navigator.clipboard.writeText(parteWhatsApp.texto);
+      setParteCopiado(true);
+      setTimeout(() => setParteCopiado(false), 2500);
+    } catch {
+      // Silencioso si el navegador restringe el portapapeles
+    }
   };
 
   // Mapa rápido de IDs de relevos con choque de horario
@@ -291,6 +321,17 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
                   Exportar CSV
                 </>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setParteCopiado(false);
+                setModalParteAbierto(true);
+              }}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 whitespace-nowrap"
+            >
+              <MessageSquareText className="h-3.5 w-3.5 text-emerald-700" />
+              Parte WhatsApp
             </button>
             <button
               type="button"
@@ -978,6 +1019,141 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
                   className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
                 >
                   Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Parte Diario / Semanal para WhatsApp y Dirección */}
+      {modalParteAbierto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="parte-whatsapp-title"
+        >
+          <div className="w-full max-w-2xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0B1120] px-6 py-4 text-white">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[#F04E2A]">
+                  Cierre rápido de coordinación
+                </p>
+                <h3
+                  id="parte-whatsapp-title"
+                  className="font-display text-2xl font-bold tracking-tight"
+                >
+                  Parte operativo para WhatsApp o Dirección
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalParteAbierto(false)}
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                aria-label="Cerrar parte operativo"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {/* Selector de alcance del parte */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                  {(
+                    [
+                      { id: 'hoy', label: 'Hoy' },
+                      { id: 'semana', label: 'Esta semana' },
+                      { id: 'filtrado', label: 'Vista filtrada' },
+                    ] as { id: PeriodoParteWhatsApp; label: string }[]
+                  ).map((op) => {
+                    const activo = periodoParte === op.id;
+                    return (
+                      <button
+                        key={op.id}
+                        type="button"
+                        onClick={() => {
+                          setPeriodoParte(op.id);
+                          setParteCopiado(false);
+                        }}
+                        className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                          activo
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {op.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="rounded-md bg-slate-100 px-2.5 py-1 text-slate-700">
+                    {parteWhatsApp.total} novedad(es)
+                  </span>
+                  <span className="rounded-md bg-emerald-50 px-2.5 py-1 text-emerald-800">
+                    {parteWhatsApp.cubiertos} cubiertos
+                  </span>
+                  {parteWhatsApp.pendientes > 0 && (
+                    <span className="rounded-md bg-amber-50 px-2.5 py-1 text-amber-800">
+                      {parteWhatsApp.pendientes} pendientes
+                    </span>
+                  )}
+                  {parteWhatsApp.soportesPendientes > 0 && (
+                    <span className="rounded-md bg-orange-50 px-2.5 py-1 text-orange-800">
+                      {parteWhatsApp.soportesPendientes} soporte(s) faltante(s)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="parte-whatsapp-preview"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Mensaje listo para pegar en WhatsApp ({parteWhatsApp.tituloPeriodo}):
+                </label>
+                <textarea
+                  id="parte-whatsapp-preview"
+                  readOnly
+                  rows={11}
+                  value={parteWhatsApp.texto}
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-800 font-mono-num focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+              <p className="text-[11px] text-slate-500">
+                Incluye formato con negritas para WhatsApp y códigos oficiales de ausencia.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalParteAbierto(false)}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopiarParteWhatsApp}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#F04E2A] px-5 py-2 text-xs font-semibold text-white hover:bg-[#d93e1b]"
+                >
+                  {parteCopiado ? (
+                    <>
+                      <Check className="h-4 w-4" />
+                      Copiado para WhatsApp
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      Copiar parte
+                    </>
+                  )}
                 </button>
               </div>
             </div>
