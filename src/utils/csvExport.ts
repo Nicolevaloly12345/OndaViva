@@ -9,7 +9,11 @@ import {
   formatearRangoHorario,
   getNombreDia,
 } from './dateUtils';
-import { obtenerTipoRemuneracion } from './relevoLogic';
+import {
+  etiquetaSoportePago,
+  obtenerCodigoMotivo,
+  obtenerEstadoSoporte,
+} from './relevoLogic';
 
 /**
  * Escapa un valor de celda según RFC 4180 para evitar que comas, comillas
@@ -41,15 +45,20 @@ export function exportarRelevosCSV(
     'Duración',
     'Presentador titular',
     'Presentador de relevo',
-    'Tipo de permiso / novedad',
-    'Clasificación nómina',
+    'Código motivo',
+    'Motivo de ausencia',
+    'Tiene soporte',
+    'Pago en nómina',
     'Estado',
     'Observaciones',
   ];
 
   const filas = relevos.map((r) => {
     const duracion = calcularDuracionHoras(r.horaInicio, r.horaFin);
-    const nomina = obtenerTipoRemuneracion(r);
+    const soporte = obtenerEstadoSoporte(r);
+    const etiquetaSoporte =
+      soporte === 'Si' ? 'Sí' : soporte === 'No' ? 'No' : 'Pendiente';
+
     return [
       r.fecha,
       getNombreDia(r.fecha),
@@ -60,10 +69,10 @@ export function exportarRelevosCSV(
       formatearHoras(duracion),
       r.titularNombre,
       r.relevoNombre || 'Sin asignar',
+      obtenerCodigoMotivo(r.motivo),
       r.motivo,
-      nomina === 'Remunerado'
-        ? 'Remunerado (pago normal)'
-        : 'No remunerado (evaluar descuento)',
+      etiquetaSoporte,
+      etiquetaSoportePago(soporte),
       r.estado,
       r.observaciones || '',
     ].map(escaparCeldaCSV);

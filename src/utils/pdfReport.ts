@@ -12,6 +12,7 @@ import {
   toISODateLocal,
 } from './dateUtils';
 import {
+  obtenerCodigoMotivo,
   obtenerTipoRemuneracion,
   ResumenNominaPresentador,
 } from './relevoLogic';
@@ -32,8 +33,10 @@ export interface ResumenOperativoPeriodo {
   horasTotales: number;
   remunerados: number;
   noRemunerados: number;
+  pendientesSoporte: number;
   horasRemuneradas: number;
   horasNoRemuneradas: number;
+  horasPendientesSoporte: number;
 }
 
 export interface DatosReportePeriodoPDF {
@@ -167,41 +170,58 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
 
   y += 22;
 
-  // --- Sub-banda Nómina (Remunerado vs No remunerado) ---
-  const halfW = (contentWidth - 4) / 2;
+  // --- Sub-banda Nómina y Soporte (Sí se paga / No se paga / Pendiente) ---
+  const thirdW = (contentWidth - 6) / 3;
   doc.setDrawColor(167, 243, 208);
   doc.setFillColor(236, 253, 245);
-  doc.roundedRect(margin, y, halfW, 14, 1.5, 1.5, 'FD');
+  doc.roundedRect(margin, y, thirdW, 14, 1.5, 1.5, 'FD');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.4);
   doc.setTextColor(6, 95, 70);
   doc.text(
-    `Ausencias remuneradas (pago normal): ${datos.resumen.remunerados} (${formatearHoras(
+    `Con soporte (Se paga): ${datos.resumen.remunerados} (${formatearHoras(
       datos.resumen.horasRemuneradas
     )})`,
-    margin + 3,
-    y + 6
+    margin + 2.5,
+    y + 5.8
   );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.2);
-  doc.text('No generan descuento salarial al presentador titular.', margin + 3, y + 11);
+  doc.setFontSize(6.7);
+  doc.text('Pago normal sin descuento.', margin + 2.5, y + 11);
 
   doc.setDrawColor(254, 202, 202);
   doc.setFillColor(254, 242, 242);
-  doc.roundedRect(margin + halfW + 4, y, halfW, 14, 1.5, 1.5, 'FD');
+  doc.roundedRect(margin + thirdW + 3, y, thirdW, 14, 1.5, 1.5, 'FD');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.4);
   doc.setTextColor(153, 27, 27);
   doc.text(
-    `Ausencias no remuneradas (RR. HH.): ${datos.resumen.noRemunerados} (${formatearHoras(
+    `Sin soporte (No paga): ${datos.resumen.noRemunerados} (${formatearHoras(
       datos.resumen.horasNoRemuneradas
     )})`,
-    margin + halfW + 7,
-    y + 6
+    margin + thirdW + 5.5,
+    y + 5.8
   );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.2);
-  doc.text('Base para evaluación de descuento en nómina por RR. HH.', margin + halfW + 7, y + 11);
+  doc.setFontSize(6.7);
+  doc.text('Evaluar descuento RR. HH.', margin + thirdW + 5.5, y + 11);
+
+  doc.setDrawColor(253, 230, 138);
+  doc.setFillColor(255, 251, 235);
+  doc.roundedRect(margin + (thirdW + 3) * 2, y, thirdW, 14, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(180, 83, 9);
+  doc.text(
+    `Pendiente soporte: ${datos.resumen.pendientesSoporte} (${formatearHoras(
+      datos.resumen.horasPendientesSoporte
+    )})`,
+    margin + (thirdW + 3) * 2 + 2.5,
+    y + 5.8
+  );
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.7);
+  doc.text('Pago pendiente por revisar.', margin + (thirdW + 3) * 2 + 2.5, y + 11);
 
   y += 20;
 
@@ -412,6 +432,9 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
       if (row.evaluarDescuento) {
         doc.setTextColor(185, 28, 28);
         doc.text('Evaluar descuento', margin + contentWidth - 2, y + 4.5, { align: 'right' });
+      } else if (row.ausenciasPendientesSoporte > 0) {
+        doc.setTextColor(180, 83, 9);
+        doc.text('Pend. soporte', margin + contentWidth - 2, y + 4.5, { align: 'right' });
       } else {
         doc.setTextColor(4, 120, 87);
         doc.text('Pago normal', margin + contentWidth - 2, y + 4.5, { align: 'right' });
@@ -524,8 +547,13 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
       );
 
       if (rem === 'Remunerado') doc.setTextColor(4, 120, 87);
-      else doc.setTextColor(185, 28, 28);
-      doc.text(rem === 'Remunerado' ? 'Remun.' : 'No remun.', margin + 144, y + 4.7);
+      else if (rem === 'No remunerado') doc.setTextColor(185, 28, 28);
+      else doc.setTextColor(180, 83, 9);
+      doc.text(
+        rem === 'Remunerado' ? 'Si paga' : rem === 'No remunerado' ? 'No paga' : 'Pendiente',
+        margin + 144,
+        y + 4.7
+      );
 
       doc.setFont('helvetica', 'bold');
       if (r.estado === 'Cubierto') doc.setTextColor(4, 120, 87);
@@ -626,7 +654,7 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
   doc.setFontSize(7.6);
   doc.setTextColor(71, 85, 105);
   doc.text(
-    '• Permiso Remunerado: el presentador titular conserva su pago normal sin descuento.  • Permiso No Remunerado: no se paga ese tiempo y pasa a evaluación de descuento.',
+    '• Con soporte (Sí): pago normal.  • Sin soporte (No): evaluar descuento.  • Pendiente: soporte por entregar.',
     margin + 3.5,
     y + 10.5
   );
@@ -784,7 +812,7 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
       doc.text('Titular ausente', margin + 24, y + 4.8);
       doc.text('Programa', margin + 58, y + 4.8);
       doc.text('Horario (Horas)', margin + 96, y + 4.8);
-      doc.text('Tipo permiso', margin + 134, y + 4.8);
+      doc.text('Motivo', margin + 134, y + 4.8);
       doc.text('Cobertura', margin + 162, y + 4.8);
       y += 7;
     };
@@ -812,7 +840,11 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
         margin + 96,
         y + 4.7
       );
-      doc.text(limpiarTextoPDF(r.motivo).slice(0, 15), margin + 134, y + 4.7);
+      doc.text(
+        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo)} ${r.motivo}`).slice(0, 15),
+        margin + 134,
+        y + 4.7
+      );
       doc.text(r.estado, margin + 162, y + 4.7);
       y += 7;
     });
@@ -852,7 +884,7 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
       doc.text('Titular ausente', margin + 24, y + 4.8);
       doc.text('Programa', margin + 58, y + 4.8);
       doc.text('Horario (Horas)', margin + 96, y + 4.8);
-      doc.text('Tipo permiso', margin + 134, y + 4.8);
+      doc.text('Motivo', margin + 134, y + 4.8);
       doc.text('Pago', margin + 162, y + 4.8);
       y += 7;
     };
@@ -880,7 +912,11 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
         margin + 96,
         y + 4.7
       );
-      doc.text(limpiarTextoPDF(r.motivo).slice(0, 15), margin + 134, y + 4.7);
+      doc.text(
+        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo)} ${r.motivo}`).slice(0, 15),
+        margin + 134,
+        y + 4.7
+      );
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(4, 120, 87);
       doc.text('Pago normal', margin + 162, y + 4.7);

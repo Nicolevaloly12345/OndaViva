@@ -43,8 +43,10 @@ import {
   toISODateLocal,
 } from '../utils/dateUtils';
 import {
+  etiquetaSoportePago,
   filtrarRelevos,
-  obtenerTipoRemuneracion,
+  obtenerCodigoMotivo,
+  obtenerEstadoSoporte,
 } from '../utils/relevoLogic';
 import { StatusBadge } from './StatusBadge';
 
@@ -147,13 +149,13 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
   const handleCopiarMensaje = async (r: Relevo) => {
     const horario = formatearRangoHorario(r.horaInicio, r.horaFin);
     const fechaTxt = formatearFechaLarga(r.fecha);
-    const rem = obtenerTipoRemuneracion(r);
-    const remTexto =
-      rem === 'Remunerado' ? 'Remunerado (pago normal)' : 'No remunerado (evaluar descuento)';
+    const soporte = obtenerEstadoSoporte(r);
+    const remTexto = etiquetaSoportePago(soporte);
+    const codigo = obtenerCodigoMotivo(r.motivo);
     const mensaje =
       r.estado === 'Cubierto' && r.relevoNombre
-        ? `Onda Viva · Confirmación de relevo: ${r.relevoNombre} cubrirá a ${r.titularNombre} en "${r.programaNombre}" el ${fechaTxt} (${horario}). Motivo: ${r.motivo} · ${remTexto}.`
-        : `Onda Viva · Relevo ${r.estado.toUpperCase()}: "${r.programaNombre}" el ${fechaTxt} (${horario}). Titular ausente: ${r.titularNombre}. Motivo: ${r.motivo} · ${remTexto}.`;
+        ? `Onda Viva · Confirmación de relevo: ${r.relevoNombre} cubrirá a ${r.titularNombre} en "${r.programaNombre}" el ${fechaTxt} (${horario}). Motivo de ausencia: [${codigo}] ${r.motivo} · ${remTexto}.`
+        : `Onda Viva · Relevo ${r.estado.toUpperCase()}: "${r.programaNombre}" el ${fechaTxt} (${horario}). Titular ausente: ${r.titularNombre}. Motivo de ausencia: [${codigo}] ${r.motivo} · ${remTexto}.`;
 
     try {
       await navigator.clipboard.writeText(mensaje);
@@ -469,7 +471,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
                     <th className="px-4 py-3">Programa</th>
                     <th className="px-4 py-3">Titular · quien falta</th>
                     <th className="px-4 py-3">Relevo · quien cubre</th>
-                    <th className="px-4 py-3">Tipo de permiso y observaciones</th>
+                    <th className="px-4 py-3">Motivo de ausencia y soporte</th>
                     <th className="px-4 py-3">Estado</th>
                     <th className="px-4 py-3 text-right">Acciones</th>
                   </tr>
@@ -535,23 +537,26 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
                           )}
                         </td>
 
-                        <td className="px-4 py-3.5 align-top max-w-[260px]">
-                          <div className="text-xs font-semibold text-slate-700">
-                            {r.motivo}
+                        <td className="px-4 py-3.5 align-top max-w-[270px]">
+                          <div className="flex items-start gap-1.5 text-xs font-semibold text-slate-800">
+                            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-slate-700">
+                              {obtenerCodigoMotivo(r.motivo)}
+                            </span>
+                            <span>{r.motivo}</span>
                           </div>
                           {(() => {
-                            const rem = obtenerTipoRemuneracion(r);
+                            const soporte = obtenerEstadoSoporte(r);
                             return (
                               <div
-                                className={`mt-0.5 text-[11px] font-semibold ${
-                                  rem === 'Remunerado'
+                                className={`mt-1 text-[11px] font-semibold ${
+                                  soporte === 'Si'
                                     ? 'text-emerald-700'
-                                    : 'text-red-700'
+                                    : soporte === 'No'
+                                    ? 'text-red-700'
+                                    : 'text-amber-700'
                                 }`}
                               >
-                                {rem === 'Remunerado'
-                                  ? 'Remunerado · pago normal'
-                                  : 'No remunerado · RR. HH.'}
+                                {etiquetaSoportePago(soporte)}
                               </div>
                             );
                           })()}
@@ -699,18 +704,27 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
                       </div>
                       <div>
                         <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Tipo de permiso y nómina
+                          Motivo de ausencia y soporte
                         </span>
-                        <span className="font-semibold text-slate-800">{r.motivo}</span>
-                        <span
-                          className={`block text-[11px] font-semibold ${
-                            obtenerTipoRemuneracion(r) === 'Remunerado'
-                              ? 'text-emerald-700'
-                              : 'text-red-700'
-                          }`}
-                        >
-                          {obtenerTipoRemuneracion(r)}
+                        <span className="font-semibold text-slate-800">
+                          [{obtenerCodigoMotivo(r.motivo)}] {r.motivo}
                         </span>
+                        {(() => {
+                          const soporte = obtenerEstadoSoporte(r);
+                          return (
+                            <span
+                              className={`block text-[11px] font-semibold ${
+                                soporte === 'Si'
+                                  ? 'text-emerald-700'
+                                  : soporte === 'No'
+                                  ? 'text-red-700'
+                                  : 'text-amber-700'
+                              }`}
+                            >
+                              {etiquetaSoportePago(soporte)}
+                            </span>
+                          );
+                        })()}
                       </div>
                       <div>
                         <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -854,22 +868,30 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
               </div>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Tipo de permiso y nómina
+                  Motivo de ausencia y soporte
                 </p>
                 <p className="mt-1 text-base font-bold text-slate-900">
+                  <span className="mr-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono-num text-xs font-bold text-slate-700">
+                    {obtenerCodigoMotivo(fichaSeleccionada.motivo)}
+                  </span>
                   {fichaSeleccionada.motivo}
                 </p>
-                <p
-                  className={`mt-0.5 text-xs font-semibold ${
-                    obtenerTipoRemuneracion(fichaSeleccionada) === 'Remunerado'
-                      ? 'text-emerald-700'
-                      : 'text-red-700'
-                  }`}
-                >
-                  {obtenerTipoRemuneracion(fichaSeleccionada) === 'Remunerado'
-                    ? 'Remunerado · pago normal'
-                    : 'No remunerado · RR. HH. evalúa descuento'}
-                </p>
+                {(() => {
+                  const soporte = obtenerEstadoSoporte(fichaSeleccionada);
+                  return (
+                    <p
+                      className={`mt-0.5 text-xs font-semibold ${
+                        soporte === 'Si'
+                          ? 'text-emerald-700'
+                          : soporte === 'No'
+                          ? 'text-red-700'
+                          : 'text-amber-700'
+                      }`}
+                    >
+                      {etiquetaSoportePago(soporte)}
+                    </p>
+                  );
+                })()}
               </div>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">

@@ -3,12 +3,14 @@
  * - Validación de relevos (campos obligatorios, titular distinto, tope 3/semana, horario tradicional)
  * - Detección de choques de horario
  * - Sugerencia automática de reemplazos según equidad y carga
- * - Consolidado salarial para Recursos Humanos (Remunerado vs No remunerado)
+ * - Consolidado de soporte y nómina para Recursos Humanos (Sí se paga / No se paga / Pendiente)
  */
 import {
   BackupData,
+  CATALOGO_MOTIVOS_AUSENCIA,
   ChoqueHorario,
   EstadisticaPresentador,
+  EstadoSoporte,
   FiltrosBitacora,
   MotivoRelevo,
   Presentador,
@@ -358,7 +360,52 @@ export function sugerirRelevosDisponibles(
   });
 }
 
-/** Filtra relevos según criterios de Nivel 2 */
+/** Devuelve el código operativo (ej. INC-V) asociado a un motivo de ausencia */
+export function obtenerCodigoMotivo(motivo: MotivoRelevo | string): string {
+  const encontrado = CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === motivo);
+  return encontrado?.codigo ?? 'OTRO';
+}
+
+/** Devuelve el estado de soporte sugerido por defecto según el motivo de ausencia */
+export function soportePorDefectoDeMotivo(motivo: MotivoRelevo): EstadoSoporte {
+  const encontrado = CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === motivo);
+  return encontrado?.soportePorDefecto ?? 'Pendiente';
+}
+
+/** Convierte el estado de soporte (Sí/No/Pendiente) al estado salarial de RR. HH. */
+export function soporteATipoRemuneracion(soporte: EstadoSoporte): TipoRemuneracion {
+  if (soporte === 'Si') return 'Remunerado';
+  if (soporte === 'No') return 'No remunerado';
+  return 'Pendiente';
+}
+
+/** Etiqueta clara en español para mostrar el estado de soporte y si se paga */
+export function etiquetaSoportePago(soporte: EstadoSoporte): string {
+  if (soporte === 'Si') return 'Sí tiene soporte · Se paga';
+  if (soporte === 'No') return 'Sin soporte · No se paga';
+  return 'Soporte pendiente · Pago por revisar';
+}
+
+/**
+ * Obtiene el estado de soporte normalizado de un relevo (con respaldo para fichas antiguas).
+ */
+export function obtenerEstadoSoporte(
+  relevo: Pick<Relevo, 'motivo' | 'estadoSoporte' | 'tipoRemuneracion'>
+): EstadoSoporte {
+  if (
+    relevo.estadoSoporte === 'Si' ||
+    relevo.estadoSoporte === 'No' ||
+    relevo.estadoSoporte === 'Pendiente'
+  ) {
+    return relevo.estadoSoporte;
+  }
+  if (relevo.tipoRemuneracion === 'Remunerado') return 'Si';
+  if (relevo.tipoRemuneracion === 'No remunerado') return 'No';
+  if (relevo.tipoRemuneracion === 'Pendiente') return 'Pendiente';
+  return soportePorDefectoDeMotivo(relevo.motivo);
+}
+
+/** Filtra relevos según criterios de Nivel 2 (incluye búsqueda por código de motivo) */
 export function filtrarRelevos(relevos: Relevo[], filtros: FiltrosBitacora): Relevo[] {
   const q = filtros.busqueda.trim().toLowerCase();
 
@@ -383,10 +430,12 @@ export function filtrarRelevos(relevos: Relevo[], filtros: FiltrosBitacora): Rel
       return false;
     }
     if (q) {
+      const codigo = obtenerCodigoMotivo(r.motivo);
       const texto = [
         r.programaNombre,
         r.titularNombre,
         r.relevoNombre,
+        codigo,
         r.motivo,
         r.observaciones,
         formatearFechaLarga(r.fecha),
@@ -398,7 +447,6 @@ export function filtrarRelevos(relevos: Relevo[], filtros: FiltrosBitacora): Rel
     return true;
   });
 }
-
 
 export interface ResultadoDisponibilidad {
   disponibles: SugerenciaRelevo[];
@@ -475,31 +523,30 @@ export function evaluarDisponibilidadTurno(
 }
 
 /**
- * Indica si un tipo de permiso/novedad corresponde por defecto a pago normal (Remunerado)
- * o si requiere evaluación de descuento en nómina (No remunerado).
+ * Indica si un motivo de ausencia corresponde por defecto a pago normal (con soporte 'Si').
  */
 export function esMotivoRemuneradoPorDefecto(motivo: MotivoRelevo): boolean {
-  return (
-    motivo === 'Enfermedad' ||
-    motivo === 'Cita médica' ||
-    motivo === 'Calamidad' ||
-    motivo === 'Licencia o luto' ||
-    motivo === 'Comisión de emisora' ||
-    motivo === 'Capacitación / Evento' ||
-    motivo === 'Vacaciones / Descanso'
-  );
+  return soportePorDefectoDeMotivo(motivo) === 'Si';
 }
 
 /**
- * Devuelve si una ausencia es Remunerada o No remunerada (con respaldo para registros antiguos).
+ * Devuelve si una ausencia es Remunerada (Sí se paga), No remunerada (No se paga)
+ * o Pendiente de soporte (en revisión).
  */
-export function obtenerTipoRemuneracion(relevo: Pick<Relevo, 'motivo' | 'tipoRemuneracion'>): TipoRemuneracion {
-  if (relevo.tipoRemuneracion === 'Remunerado' || relevo.tipoRemuneracion === 'No remunerado') {
+export function obtenerTipoRemuneracion(
+  relevo: Pick<Relevo, 'motivo' | 'estadoSoporte' | 'tipoRemuneracion'>
+): TipoRemuneracion {
+  if (relevo.estadoSoporte) {
+    return soporteATipoRemuneracion(relevo.estadoSoporte);
+  }
+  if (
+    relevo.tipoRemuneracion === 'Remunerado' ||
+    relevo.tipoRemuneracion === 'No remunerado' ||
+    relevo.tipoRemuneracion === 'Pendiente'
+  ) {
     return relevo.tipoRemuneracion;
   }
-  return esMotivoRemuneradoPorDefecto(relevo.motivo)
-    ? 'Remunerado'
-    : 'No remunerado';
+  return soporteATipoRemuneracion(soportePorDefectoDeMotivo(relevo.motivo));
 }
 
 export interface ResumenNominaPresentador {
@@ -510,14 +557,17 @@ export interface ResumenNominaPresentador {
   horasRemuneradas: number;
   ausenciasNoRemuneradas: number;
   horasNoRemuneradas: number;
+  ausenciasPendientesSoporte: number;
+  horasPendientesSoporte: number;
   vecesSinCubrir: number;
   evaluarDescuento: boolean;
 }
 
 /**
  * Resume las ausencias por presentador titular para evaluación de nómina por Recursos Humanos.
- * - Remunerado: se paga normal, sin descuento.
- * - No remunerado: se reporta para que RR. HH. evalúe descuento en nómina.
+ * - Sí tiene soporte (Remunerado): se paga normal, sin descuento.
+ * - Sin soporte (No remunerado): no se paga / se evalúa descuento en nómina.
+ * - Pendiente: soporte por entregar para definir pago antes del cierre de nómina.
  */
 export function calcularResumenRecursosHumanos(
   relevos: Relevo[]
@@ -535,6 +585,8 @@ export function calcularResumenRecursosHumanos(
       horasRemuneradas: 0,
       ausenciasNoRemuneradas: 0,
       horasNoRemuneradas: 0,
+      ausenciasPendientesSoporte: 0,
+      horasPendientesSoporte: 0,
       vecesSinCubrir: 0,
       evaluarDescuento: false,
     };
@@ -543,11 +595,15 @@ export function calcularResumenRecursosHumanos(
     if (tipo === 'Remunerado') {
       actual.ausenciasRemuneradas += 1;
       actual.horasRemuneradas = Math.round((actual.horasRemuneradas + dur) * 100) / 100;
-    } else {
+    } else if (tipo === 'No remunerado') {
       actual.ausenciasNoRemuneradas += 1;
       actual.horasNoRemuneradas =
         Math.round((actual.horasNoRemuneradas + dur) * 100) / 100;
       actual.evaluarDescuento = true;
+    } else {
+      actual.ausenciasPendientesSoporte += 1;
+      actual.horasPendientesSoporte =
+        Math.round((actual.horasPendientesSoporte + dur) * 100) / 100;
     }
     if (r.estado === 'Sin cubrir') {
       actual.vecesSinCubrir += 1;
@@ -559,6 +615,9 @@ export function calcularResumenRecursosHumanos(
   return Array.from(mapa.values()).sort((a, b) => {
     if (b.horasNoRemuneradas !== a.horasNoRemuneradas) {
       return b.horasNoRemuneradas - a.horasNoRemuneradas;
+    }
+    if (b.horasPendientesSoporte !== a.horasPendientesSoporte) {
+      return b.horasPendientesSoporte - a.horasPendientesSoporte;
     }
     if (b.totalAusencias !== a.totalAusencias) {
       return b.totalAusencias - a.totalAusencias;

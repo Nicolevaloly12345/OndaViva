@@ -202,8 +202,20 @@
         },
         "motivo": {
           "type": "string",
-          "maxLength": 40,
+          "maxLength": 60,
           "enum": [
+            "Afección vocal / Disfonía",
+            "Incapacidad médica general",
+            "Cita médica / Terapia vocal",
+            "Transmisión remota / Evento",
+            "Turno pregrabado autorizado",
+            "Calamidad doméstica",
+            "Licencia de luto",
+            "Licencia maternidad / paternidad",
+            "Permiso personal autorizado",
+            "Falla de transporte / Orden público",
+            "Ausencia no justificada",
+            "Vacaciones / Descanso compensatorio",
             "Enfermedad",
             "Cita médica",
             "Calamidad",
@@ -218,10 +230,15 @@
             "Permiso"
           ]
         },
+        "estadoSoporte": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["Si", "No", "Pendiente"]
+        },
         "tipoRemuneracion": {
           "type": "string",
           "maxLength": 20,
-          "enum": ["Remunerado", "No remunerado"]
+          "enum": ["Remunerado", "No remunerado", "Pendiente"]
         },
         "estado": {
           "type": "string",

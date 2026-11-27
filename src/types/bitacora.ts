@@ -6,28 +6,128 @@
 /** Estados posibles de un registro de relevo */
 export type EstadoRelevo = 'Pendiente' | 'Cubierto' | 'Sin cubrir';
 
+/** Estado del soporte físico/digital del titular que define el pago en nómina */
+export type EstadoSoporte = 'Si' | 'No' | 'Pendiente';
+
+/** Elemento del catálogo oficial de motivos de ausencia en cabina */
+export interface CatalogoMotivoAusencia {
+  codigo: string;
+  motivo: MotivoRelevo;
+  cuandoUsarlo: string;
+  soportePorDefecto: EstadoSoporte;
+}
+
 /**
- * Catálogo oficial de tipos de permiso o novedad que justifican un relevo.
- * Se excluye la palabra genérica "Permiso" porque cada opción representa un tipo específico.
+ * Catálogo oficial de motivos de ausencia para la bitácora de Onda Viva.
+ * Incluye código operativo, nombre en bitácora y criterio de uso para coordinación.
  */
-export const MOTIVOS_PERMISO = [
-  'Enfermedad',
-  'Cita médica',
-  'Calamidad',
-  'Licencia o luto',
-  'Comisión de emisora',
-  'Capacitación / Evento',
-  'Diligencia personal',
-  'Estudio / Académico',
-  'Viaje / Asunto familiar',
-  'Vacaciones / Descanso',
-  'Otro',
+export const CATALOGO_MOTIVOS_AUSENCIA = [
+  {
+    codigo: 'INC-V',
+    motivo: 'Afección vocal / Disfonía',
+    cuandoUsarlo:
+      'Laringitis, faringitis o fatiga vocal que impide hablar al aire (con o sin incapacidad general).',
+    soportePorDefecto: 'Pendiente',
+  },
+  {
+    codigo: 'INC-G',
+    motivo: 'Incapacidad médica general',
+    cuandoUsarlo:
+      'Enfermedad común o accidente que impide asistir a la emisora.',
+    soportePorDefecto: 'Pendiente',
+  },
+  {
+    codigo: 'CIT-M',
+    motivo: 'Cita médica / Terapia vocal',
+    cuandoUsarlo:
+      'Ausencia parcial o total por consulta médica, odontológica o fonoaudiología.',
+    soportePorDefecto: 'Pendiente',
+  },
+  {
+    codigo: 'REM-E',
+    motivo: 'Transmisión remota / Evento',
+    cuandoUsarlo:
+      'El locutor no está en cabina porque transmite desde la calle, un concierto o evento comercial.',
+    soportePorDefecto: 'Si',
+  },
+  {
+    codigo: 'PRG-A',
+    motivo: 'Turno pregrabado autorizado',
+    cuandoUsarlo:
+      'El locutor no asiste en vivo porque dejó su franja grabada y editada previamente.',
+    soportePorDefecto: 'Si',
+  },
+  {
+    codigo: 'CAL-D',
+    motivo: 'Calamidad doméstica',
+    cuandoUsarlo:
+      'Emergencia familiar grave o daño urgente en el hogar.',
+    soportePorDefecto: 'Pendiente',
+  },
+  {
+    codigo: 'LIC-L',
+    motivo: 'Licencia de luto',
+    cuandoUsarlo: 'Ausencia legal por fallecimiento de un familiar.',
+    soportePorDefecto: 'Pendiente',
+  },
+  {
+    codigo: 'LIC-MP',
+    motivo: 'Licencia maternidad / paternidad',
+    cuandoUsarlo: 'Ausencia programada por nacimiento o adopción.',
+    soportePorDefecto: 'Pendiente',
+  },
+  {
+    codigo: 'PER-P',
+    motivo: 'Permiso personal autorizado',
+    cuandoUsarlo:
+      'Diligencias personales o compromisos comerciales externos aprobados por dirección.',
+    soportePorDefecto: 'No',
+  },
+  {
+    codigo: 'NOV-T',
+    motivo: 'Falla de transporte / Orden público',
+    cuandoUsarlo:
+      'Retraso o imposibilidad de llegar a cabina por tráfico extremo, clima o bloqueos.',
+    soportePorDefecto: 'Pendiente',
+  },
+  {
+    codigo: 'AUS-NJ',
+    motivo: 'Ausencia no justificada',
+    cuandoUsarlo:
+      'El locutor no llega a su turno al aire y no reporta novedad a tiempo.',
+    soportePorDefecto: 'No',
+  },
+  {
+    codigo: 'VAC',
+    motivo: 'Vacaciones / Descanso compensatorio',
+    cuandoUsarlo:
+      'Periodo de descanso programado o compensación por turnos festivos.',
+    soportePorDefecto: 'Si',
+  },
 ] as const;
 
-export type MotivoRelevo = (typeof MOTIVOS_PERMISO)[number];
+export const MOTIVOS_AUSENCIA = [
+  'Afección vocal / Disfonía',
+  'Incapacidad médica general',
+  'Cita médica / Terapia vocal',
+  'Transmisión remota / Evento',
+  'Turno pregrabado autorizado',
+  'Calamidad doméstica',
+  'Licencia de luto',
+  'Licencia maternidad / paternidad',
+  'Permiso personal autorizado',
+  'Falla de transporte / Orden público',
+  'Ausencia no justificada',
+  'Vacaciones / Descanso compensatorio',
+] as const;
 
-/** Clasificación salarial del permiso para evaluación de nómina en Recursos Humanos */
-export type TipoRemuneracion = 'Remunerado' | 'No remunerado';
+/** Alias mantenido para compatibilidad interna */
+export const MOTIVOS_PERMISO = MOTIVOS_AUSENCIA;
+
+export type MotivoRelevo = (typeof MOTIVOS_AUSENCIA)[number];
+
+/** Clasificación salarial derivada del soporte para evaluación de nómina en RR. HH. */
+export type TipoRemuneracion = 'Remunerado' | 'No remunerado' | 'Pendiente';
 
 /** Granularidad disponible para los informes y gráficas */
 export type PeriodoReporte = 'diario' | 'semanal' | 'mensual' | 'anual';
@@ -59,7 +159,7 @@ export interface CambioHistorialRelevo {
   detalle: string;
 }
 
-/** Ficha completa de un relevo con sus 8 datos principales + nómina y auditoría */
+/** Ficha completa de un relevo con sus 8 datos principales + soporte/nómina y auditoría */
 export interface Relevo {
   id: string;
   fecha: string;         // Formato YYYY-MM-DD
@@ -72,7 +172,8 @@ export interface Relevo {
   relevoId: string;      // Vacío cuando estado es 'Pendiente' o 'Sin cubrir'
   relevoNombre: string;
   motivo: MotivoRelevo;
-  tipoRemuneracion?: TipoRemuneracion; // Remunerado (pago normal) o No remunerado (evaluar descuento)
+  estadoSoporte?: EstadoSoporte;        // Si (se paga), No (no se paga), Pendiente (por verificar)
+  tipoRemuneracion?: TipoRemuneracion;  // Sincronizado con estadoSoporte para RR. HH.
   estado: EstadoRelevo;
   observaciones: string;
   creadoEn: string;      // Timestamp ISO

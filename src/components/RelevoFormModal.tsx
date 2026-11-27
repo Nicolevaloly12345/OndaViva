@@ -1,17 +1,28 @@
 /**
- * Modal de creación y edición de un relevo (Ficha de 8 datos en orden del 1 al 8).
- * Aplica validaciones en tiempo real: horario tradicional, tope 3/semana, choques y nómina.
+ * Vista en pantalla completa para registrar y editar una ficha de relevo (datos del 1 al 8).
+ * Incluye el catálogo codificado de motivos de ausencia, selector de soporte (Sí / No / Pendiente),
+ * sugerencias inteligentes, validación de horario tradicional y botón inferior "Salir".
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Sparkles, UserCheck, X } from 'lucide-react';
 import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Clock,
+  FileCheck2,
+  Sparkles,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
+import {
+  CATALOGO_MOTIVOS_AUSENCIA,
   EstadoRelevo,
-  MOTIVOS_PERMISO,
+  EstadoSoporte,
   MotivoRelevo,
   Presentador,
   Programa,
   Relevo,
-  TipoRemuneracion,
 } from '../types/bitacora';
 import {
   calcularDuracionHoras,
@@ -25,10 +36,12 @@ import {
 } from '../utils/dateUtils';
 import {
   contarRelevosEnSemana,
-  esMotivoRemuneradoPorDefecto,
   MAX_RELEVOS_POR_SEMANA,
-  obtenerTipoRemuneracion,
+  obtenerCodigoMotivo,
+  obtenerEstadoSoporte,
   seCruzanHorarios,
+  soporteATipoRemuneracion,
+  soportePorDefectoDeMotivo,
   sugerirRelevosDisponibles,
   validarRelevo,
 } from '../utils/relevoLogic';
@@ -47,17 +60,47 @@ interface RelevoFormModalProps {
   presentadores: Presentador[];
   programas: Programa[];
   relevosExistentes: Relevo[];
-  onGuardar: (relevo: Omit<Relevo, 'id' | 'creadoEn'>, idExistente?: string) => void;
+  onGuardar: (
+    relevo: Omit<Relevo, 'id' | 'creadoEn'>,
+    idExistente?: string
+  ) => Promise<void> | void;
   onCerrar: () => void;
 }
-
-// Lista de opciones seleccionables para el campo "Tipo de permiso / novedad"
-const MOTIVOS: readonly MotivoRelevo[] = MOTIVOS_PERMISO;
 
 const ESTADOS: { valor: EstadoRelevo; etiqueta: string; ayuda: string }[] = [
   { valor: 'Pendiente', etiqueta: 'Pendiente', ayuda: 'Aún sin relevo asignado' },
   { valor: 'Cubierto', etiqueta: 'Cubierto', ayuda: 'Otro presentador toma el micrófono' },
   { valor: 'Sin cubrir', etiqueta: 'Sin cubrir', ayuda: 'No salió al aire' },
+];
+
+const OPCIONES_SOPORTE: {
+  valor: EstadoSoporte;
+  titulo: string;
+  subtitulo: string;
+  icono: React.ReactNode;
+  claseActivo: string;
+}[] = [
+  {
+    valor: 'Si',
+    titulo: 'Sí · Tiene soporte',
+    subtitulo: 'Sí se le paga normal en nómina',
+    icono: <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />,
+    claseActivo: 'border-emerald-700 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-700/20',
+  },
+  {
+    valor: 'No',
+    titulo: 'No · Sin soporte',
+    subtitulo: 'No se le paga este turno (evaluar descuento)',
+    icono: <XCircle className="h-4 w-4 text-red-700 shrink-0" />,
+    claseActivo: 'border-red-700 bg-red-50 text-red-950 ring-1 ring-red-700/20',
+  },
+  {
+    valor: 'Pendiente',
+    titulo: 'Pendiente · Por entregar',
+    subtitulo: 'Soporte pendiente · pago en revisión',
+    icono: <Clock className="h-4 w-4 text-amber-700 shrink-0" />,
+    claseActivo: 'border-amber-600 bg-amber-50 text-amber-950 ring-1 ring-amber-600/20',
+  },
 ];
 
 export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
@@ -77,17 +120,18 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
   const [horaFin, setHoraFin] = useState('08:00');
   const [titularId, setTitularId] = useState('');
   const [relevoId, setRelevoId] = useState('');
-  const [motivo, setMotivo] = useState<MotivoRelevo>('Enfermedad');
-  const [tipoRemuneracion, setTipoRemuneracion] =
-    useState<TipoRemuneracion>('Remunerado');
+  const [motivo, setMotivo] = useState<MotivoRelevo>('Afección vocal / Disfonía');
+  const [estadoSoporte, setEstadoSoporte] = useState<EstadoSoporte>('Pendiente');
   const [estado, setEstado] = useState<EstadoRelevo>('Pendiente');
   const [observaciones, setObservaciones] = useState('');
   const [erroresSubmit, setErroresSubmit] = useState<string[]>([]);
   const [mostrarSugerencias, setMostrarSugerencias] = useState(true);
+  const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
     if (!abierto) return;
 
+    setGuardando(false);
     if (relevoEditar) {
       setFecha(relevoEditar.fecha);
       setProgramaId(relevoEditar.programaId);
@@ -99,7 +143,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       setTitularId(relevoEditar.titularId);
       setRelevoId(relevoEditar.relevoId);
       setMotivo(relevoEditar.motivo);
-      setTipoRemuneracion(obtenerTipoRemuneracion(relevoEditar));
+      setEstadoSoporte(obtenerEstadoSoporte(relevoEditar));
       setEstado(relevoEditar.estado);
       setObservaciones(relevoEditar.observaciones);
       setErroresSubmit([]);
@@ -131,8 +175,9 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
           (presentadores[0]?.id ?? '')
       );
       setRelevoId(prellenado?.relevoId || '');
-      setMotivo('Enfermedad');
-      setTipoRemuneracion('Remunerado');
+      const motivoInicial: MotivoRelevo = 'Afección vocal / Disfonía';
+      setMotivo(motivoInicial);
+      setEstadoSoporte(soportePorDefectoDeMotivo(motivoInicial));
       setEstado(prellenado?.relevoId ? 'Cubierto' : 'Pendiente');
       setObservaciones('');
       setErroresSubmit([]);
@@ -254,19 +299,15 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     setErroresSubmit([]);
   };
 
-  /** Actualiza el tipo de permiso y sugiere automáticamente si es remunerado o no */
-  const handleCambioMotivo = (nuevoMotivo: MotivoRelevo) => {
+  /** Al seleccionar un motivo de la tabla oficial, actualiza el código y sugiere soporte por defecto */
+  const handleSeleccionarMotivo = (nuevoMotivo: MotivoRelevo) => {
     setMotivo(nuevoMotivo);
     if (!relevoEditar) {
-      setTipoRemuneracion(
-        esMotivoRemuneradoPorDefecto(nuevoMotivo)
-          ? 'Remunerado'
-          : 'No remunerado'
-      );
+      setEstadoSoporte(soportePorDefectoDeMotivo(nuevoMotivo));
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validacionLive.valido) {
       setErroresSubmit(validacionLive.errores);
@@ -276,61 +317,77 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     const titularObj = presentadores.find((p) => p.id === titularId);
     const relevoObj = presentadores.find((p) => p.id === relevoId);
 
-    onGuardar(
-      {
-        fecha,
-        programaId: programaId || 'custom',
-        programaNombre: programaNombreFinal,
-        horaInicio,
-        horaFin,
-        titularId,
-        titularNombre: titularObj?.nombre || 'Presentador eliminado',
-        relevoId: estado === 'Cubierto' ? relevoId : '',
-        relevoNombre: estado === 'Cubierto' ? relevoObj?.nombre || '' : '',
-        motivo,
-        tipoRemuneracion,
-        estado,
-        observaciones: observaciones.trim(),
-      },
-      relevoEditar?.id
-    );
+    setGuardando(true);
+    try {
+      await onGuardar(
+        {
+          fecha,
+          programaId: programaId || 'custom',
+          programaNombre: programaNombreFinal,
+          horaInicio,
+          horaFin,
+          titularId,
+          titularNombre: titularObj?.nombre || 'Presentador eliminado',
+          relevoId: estado === 'Cubierto' ? relevoId : '',
+          relevoNombre: estado === 'Cubierto' ? relevoObj?.nombre || '' : '',
+          motivo,
+          estadoSoporte,
+          tipoRemuneracion: soporteATipoRemuneracion(estadoSoporte),
+          estado,
+          observaciones: observaciones.trim(),
+        },
+        relevoEditar?.id
+      );
+    } finally {
+      setGuardando(false);
+    }
   };
 
   if (!abierto) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex flex-col bg-[#f6f7f9] overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="relevo-modal-title"
     >
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
-        {/* Cabecera del formulario */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
+      {/* Cabecera fija superior en pantalla completa */}
+      <header className="shrink-0 border-b border-slate-800 bg-[#0B1120] px-4 py-4 text-white sm:px-8">
+        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-orange-400">
-              Ficha de relevo · 8 datos
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-[#F04E2A]">
+              Ficha de relevo · 8 datos · Cabina Onda Viva
             </p>
-            <h2 id="relevo-modal-title" className="font-display text-2xl font-bold tracking-tight">
+            <h2
+              id="relevo-modal-title"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-tight"
+            >
               {relevoEditar ? 'Editar registro de relevo' : 'Registrar nuevo relevo'}
             </h2>
           </div>
           <button
             type="button"
             onClick={onCerrar}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-            aria-label="Cerrar formulario"
+            disabled={guardando}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-800 hover:text-white whitespace-nowrap shrink-0"
           >
-            <X className="h-5 w-5" />
+            <ArrowLeft className="h-4 w-4" />
+            Salir
           </button>
         </div>
+      </header>
 
-        {/* Cuerpo desplazable */}
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-5 sm:p-6 space-y-5">
+      {/* Cuerpo desplazable a pantalla completa */}
+      <form
+        id="form-relevo-pantalla-completa"
+        onSubmit={handleSubmit}
+        className="flex-1 overflow-y-auto px-4 py-6 sm:px-8"
+      >
+        <div className="mx-auto w-full max-w-5xl space-y-6">
           {/* Errores de validación al intentar guardar */}
           {erroresSubmit.length > 0 && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 shadow-sm">
               <p className="font-semibold flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
                 Revisa estos datos antes de guardar:
@@ -343,440 +400,526 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
             </div>
           )}
 
-          {/* Fila 1: Fecha y Programa */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="campo-fecha" className="block text-xs font-semibold text-slate-700">
-                1. Fecha del programa <span className="text-orange-600">*</span>
-              </label>
-              <input
-                id="campo-fecha"
-                type="date"
-                required
-                value={fecha}
-                onChange={(e) => setFecha(e.target.value)}
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
-              />
-              <p className="mt-1 text-xs text-slate-500">
-                Semana evaluada: {semanaInfo.etiqueta}
-              </p>
-            </div>
-
-            <div>
-              <label htmlFor="campo-programa" className="block text-xs font-semibold text-slate-700">
-                2. Programa <span className="text-orange-600">*</span>
-              </label>
-              <select
-                id="campo-programa"
-                value={programaId}
-                onChange={(e) => handleCambioPrograma(e.target.value)}
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
-              >
-                {programas.map((prog) => (
-                  <option key={prog.id} value={prog.id}>
-                    {prog.nombre} ({formatearRangoHorario(prog.horaInicio, prog.horaFin)})
-                  </option>
-                ))}
-                <option value="custom">Otro programa (escribir nombre)...</option>
-              </select>
-              {programaId === 'custom' && (
-                <input
-                  type="text"
-                  placeholder="Nombre del programa..."
-                  value={programaNombreManual}
-                  onChange={(e) => setProgramaNombreManual(e.target.value)}
-                  className="mt-2 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
-                />
-              )}
-            </div>
-          </div>
-
-          {/* Fila 2: 3a. Hora inicio, 3b. Hora fin y Duración */}
-          <div className="space-y-2">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {/* Bloque 1-3: Fecha, Programa y Horario */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="campo-inicio" className="block text-xs font-semibold text-slate-700">
-                  3a. Hora de inicio <span className="text-orange-600">*</span>
+                <label htmlFor="campo-fecha" className="block text-xs font-semibold text-slate-700">
+                  1. Fecha del programa <span className="text-orange-600">*</span>
                 </label>
                 <input
-                  id="campo-inicio"
-                  type="time"
-                  min="07:00"
-                  max="17:00"
+                  id="campo-fecha"
+                  type="date"
                   required
-                  value={horaInicio}
-                  onChange={(e) => setHoraInicio(e.target.value)}
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono-num text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
+                  value={fecha}
+                  onChange={(e) => setFecha(e.target.value)}
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
                 />
+                <p className="mt-1 text-xs text-slate-500">
+                  Semana evaluada: {semanaInfo.etiqueta}
+                </p>
               </div>
 
               <div>
-                <label htmlFor="campo-fin" className="block text-xs font-semibold text-slate-700">
-                  3b. Hora de fin <span className="text-orange-600">*</span>
+                <label htmlFor="campo-programa" className="block text-xs font-semibold text-slate-700">
+                  2. Programa <span className="text-orange-600">*</span>
                 </label>
-                <input
-                  id="campo-fin"
-                  type="time"
-                  min="07:00"
-                  max="17:00"
-                  required
-                  value={horaFin}
-                  onChange={(e) => setHoraFin(e.target.value)}
-                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono-num text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
-                />
-              </div>
-
-              <div className="flex flex-col justify-end">
-                <div className="flex min-h-[44px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                  <span className="text-slate-500">Duración</span>
-                  <span
-                    className={`font-mono-num font-semibold ${
-                      duracion <= 0 ? 'text-red-600' : 'text-slate-900'
-                    }`}
-                  >
-                    {duracion > 0 ? formatearHoras(duracion) : 'Hora fin inválida'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <p className="text-[11px] text-slate-500">
-              Horario tradicional: lunes a viernes de 7:00 a. m. a 5:00 p. m. y sábados de 7:00 a. m. a 12:00 m.
-            </p>
-
-            {!validacionTradicional.valido && validacionTradicional.mensaje && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
-                <span>{validacionTradicional.mensaje}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Fila 3: 4. Presentador Titular */}
-          <div>
-            <label htmlFor="campo-titular" className="block text-xs font-semibold text-slate-700">
-              4. Presentador titular (quien falta) <span className="text-orange-600">*</span>
-            </label>
-            <select
-              id="campo-titular"
-              required
-              value={titularId}
-              onChange={(e) => {
-                const nuevoTitular = e.target.value;
-                setTitularId(nuevoTitular);
-                if (nuevoTitular === relevoId) {
-                  setRelevoId('');
-                }
-              }}
-              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
-            >
-              <option value="">Selecciona al titular...</option>
-              {presentadores.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Fila 4: 5. Presentador de relevo + Sugerencia inteligente (en estricto orden numérico) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="campo-relevo" className="text-xs font-semibold text-slate-800">
-                5. Presentador de relevo (quien cubre)
-                {estado === 'Cubierto' && <span className="text-orange-600"> *</span>}
-              </label>
-              <button
-                type="button"
-                onClick={() => setMostrarSugerencias((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {mostrarSugerencias ? 'Ocultar sugerencias' : 'Sugerir relevo disponible'}
-              </button>
-            </div>
-
-            <select
-              id="campo-relevo"
-              value={relevoId}
-              disabled={estado === 'Sin cubrir'}
-              onChange={(e) => {
-                setRelevoId(e.target.value);
-                if (e.target.value && estado === 'Pendiente') {
-                  setEstado('Cubierto');
-                }
-              }}
-              className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-400 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
-            >
-              <option value="">
-                {estado === 'Sin cubrir'
-                  ? 'No aplica (programa sin cubrir)'
-                  : 'Sin asignar todavía...'}
-              </option>
-              {presentadores
-                .filter((p) => p.activo && p.id !== titularId)
-                .map((p) => {
-                  const usados = contarRelevosEnSemana(
-                    relevosExistentes,
-                    p.id,
-                    fecha,
-                    relevoEditar?.id
-                  );
-                  const alLimite = usados >= MAX_RELEVOS_POR_SEMANA;
-                  return (
-                    <option key={p.id} value={p.id} disabled={alLimite}>
-                      {p.nombre} — {usados}/{MAX_RELEVOS_POR_SEMANA} sem.
-                      {alLimite ? ' (En descanso · no disponible)' : ''}
+                <select
+                  id="campo-programa"
+                  value={programaId}
+                  onChange={(e) => handleCambioPrograma(e.target.value)}
+                  className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
+                >
+                  {programas.map((prog) => (
+                    <option key={prog.id} value={prog.id}>
+                      {prog.nombre} ({formatearRangoHorario(prog.horaInicio, prog.horaFin)})
                     </option>
-                  );
-                })}
-            </select>
-
-            {/* Aviso explícito de presentadores que deben descansar esta semana */}
-            {(() => {
-              const enDescanso = presentadores.filter(
-                (p) =>
-                  p.activo &&
-                  contarRelevosEnSemana(
-                    relevosExistentes,
-                    p.id,
-                    fecha,
-                    relevoEditar?.id
-                  ) >= MAX_RELEVOS_POR_SEMANA
-              );
-              if (enDescanso.length === 0) return null;
-              return (
-                <p className="text-[11px] text-slate-600">
-                  <strong className="text-slate-800">
-                    En descanso esta semana ({MAX_RELEVOS_POR_SEMANA}/{MAX_RELEVOS_POR_SEMANA} cubiertos):
-                  </strong>{' '}
-                  {enDescanso.map((p) => p.nombre).join(', ')}. No se les pueden asignar más relevos hasta la próxima semana.
-                </p>
-              );
-            })()}
-
-            {/* Aviso en vivo si el presentador elegido llegó al límite o choca */}
-            {estado === 'Cubierto' &&
-              relevoId &&
-              contarRelevosEnSemana(relevosExistentes, relevoId, fecha, relevoEditar?.id) >=
-                MAX_RELEVOS_POR_SEMANA && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
-                  <strong>En descanso obligatorio:</strong> este presentador ya cubrió{' '}
-                  {MAX_RELEVOS_POR_SEMANA} relevos en la semana {semanaInfo.etiqueta} y no puede
-                  volver a cubrir. Selecciona una de las sugerencias libres abajo.
-                </div>
-              )}
-
-            {validacionLive.advertenciaChoque && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
-                <p className="font-semibold flex items-center gap-1.5">
-                  <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
-                  Choque de horario detectado
-                </p>
-                <p className="mt-1">
-                  Este presentador ya está asignado a{' '}
-                  <strong>{validacionLive.advertenciaChoque.programaNombre}</strong> el mismo día
-                  de{' '}
-                  {formatearRangoHorario(
-                    validacionLive.advertenciaChoque.horaInicio,
-                    validacionLive.advertenciaChoque.horaFin
-                  )}
-                  . Te recomendamos elegir otra opción disponible.
-                </p>
-              </div>
-            )}
-
-            {choqueProgramaPropio && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
-                <p className="font-semibold flex items-center gap-1.5">
-                  <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
-                  Cruce con su propio programa al aire
-                </p>
-                <p className="mt-1">
-                  A esa misma hora emite su programa habitual{' '}
-                  <strong>{choqueProgramaPropio.nombre}</strong> (
-                  {formatearRangoHorario(
-                    choqueProgramaPropio.horaInicio,
-                    choqueProgramaPropio.horaFin
-                  )}
-                  ). Verifica que no quede sin conductor.
-                </p>
-              </div>
-            )}
-
-            {/* Panel de sugerencia inteligente */}
-            {mostrarSugerencias && estado !== 'Sin cubrir' && (
-              <div className="pt-1">
-                <p className="text-xs font-medium text-slate-600 mb-2">
-                  Sugerencias disponibles (sin choques, menor carga y por debajo de 3/semana):
-                </p>
-                {sugerencias.length === 0 ? (
-                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    No hay presentadores libres sin choque en esa franja horaria. Puedes dejarlo
-                    como Pendiente o revisar los horarios.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {sugerencias.map((sug) => {
-                      const elegido = relevoId === sug.presentador.id;
-                      return (
-                        <button
-                          key={sug.presentador.id}
-                          type="button"
-                          onClick={() => handleAplicarSugerencia(sug.presentador.id)}
-                          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
-                            elegido
-                              ? 'border-orange-600 bg-orange-50 text-slate-900'
-                              : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-slate-900">
-                              {sug.presentador.nombre}
-                            </p>
-                            <p className="truncate text-[11px] text-slate-500">
-                              {sug.tieneProgramaHabitualEnFranja
-                                ? `Nota: franja de su programa · ${sug.relevosSemana}/3 sem.`
-                                : sug.razon}
-                            </p>
-                          </div>
-                          {elegido ? (
-                            <Check className="h-4 w-4 shrink-0 text-orange-600" />
-                          ) : (
-                            <UserCheck className="h-4 w-4 shrink-0 text-slate-400" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  ))}
+                  <option value="custom">Otro programa (escribir nombre)...</option>
+                </select>
+                {programaId === 'custom' && (
+                  <input
+                    type="text"
+                    placeholder="Nombre del programa..."
+                    value={programaNombreManual}
+                    onChange={(e) => setProgramaNombreManual(e.target.value)}
+                    className="mt-2 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
+                  />
                 )}
               </div>
-            )}
+            </div>
+
+            {/* 3a. Hora inicio, 3b. Hora fin y Duración */}
+            <div className="space-y-2 border-t border-slate-100 pt-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="campo-inicio" className="block text-xs font-semibold text-slate-700">
+                    3a. Hora de inicio <span className="text-orange-600">*</span>
+                  </label>
+                  <input
+                    id="campo-inicio"
+                    type="time"
+                    min="07:00"
+                    max="17:00"
+                    required
+                    value={horaInicio}
+                    onChange={(e) => setHoraInicio(e.target.value)}
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono-num text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="campo-fin" className="block text-xs font-semibold text-slate-700">
+                    3b. Hora de fin <span className="text-orange-600">*</span>
+                  </label>
+                  <input
+                    id="campo-fin"
+                    type="time"
+                    min="07:00"
+                    max="17:00"
+                    required
+                    value={horaFin}
+                    onChange={(e) => setHoraFin(e.target.value)}
+                    className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono-num text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
+                  />
+                </div>
+
+                <div className="flex flex-col justify-end">
+                  <div className="flex min-h-[44px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                    <span className="text-slate-500">Duración</span>
+                    <span
+                      className={`font-mono-num font-semibold ${
+                        duracion <= 0 ? 'text-red-600' : 'text-slate-900'
+                      }`}
+                    >
+                      {duracion > 0 ? formatearHoras(duracion) : 'Hora fin inválida'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                Horario tradicional: lunes a viernes de 7:00 a. m. a 5:00 p. m. y sábados de 7:00 a. m. a 12:00 m.
+              </p>
+
+              {!validacionTradicional.valido && validacionTradicional.mensaje && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
+                  <span>{validacionTradicional.mensaje}</span>
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Fila 5: 6. Tipo de permiso / novedad + clasificación salarial debajo */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+          {/* Bloque 4-5: Titular y Relevo */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm">
             <div>
-              <label htmlFor="campo-motivo" className="block text-xs font-semibold text-slate-700">
-                6. Tipo de permiso / novedad
+              <label htmlFor="campo-titular" className="block text-xs font-semibold text-slate-700">
+                4. Presentador titular (quien falta) <span className="text-orange-600">*</span>
               </label>
               <select
-                id="campo-motivo"
-                value={motivo}
-                onChange={(e) => handleCambioMotivo(e.target.value as MotivoRelevo)}
+                id="campo-titular"
+                required
+                value={titularId}
+                onChange={(e) => {
+                  const nuevoTitular = e.target.value;
+                  setTitularId(nuevoTitular);
+                  if (nuevoTitular === relevoId) {
+                    setRelevoId('');
+                  }
+                }}
                 className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
               >
-                {MOTIVOS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
+                <option value="">Selecciona al titular...</option>
+                {presentadores.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nombre}
                   </option>
                 ))}
               </select>
             </div>
 
-            <div>
-              <span className="block text-xs font-semibold text-slate-700">
-                Clasificación del permiso en nómina (Recursos Humanos)
-              </span>
-              <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="campo-relevo" className="text-xs font-semibold text-slate-800">
+                  5. Presentador de relevo (quien cubre)
+                  {estado === 'Cubierto' && <span className="text-orange-600"> *</span>}
+                </label>
                 <button
                   type="button"
-                  onClick={() => setTipoRemuneracion('Remunerado')}
-                  className={`flex flex-col items-start rounded-lg border p-3 text-left transition-colors ${
-                    tipoRemuneracion === 'Remunerado'
-                      ? 'border-emerald-700 bg-emerald-50 text-emerald-950'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
+                  onClick={() => setMostrarSugerencias((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700"
                 >
-                  <span className="text-xs font-bold">Permiso remunerado</span>
-                  <span className="mt-0.5 text-[11px] opacity-85">
-                    Se paga normal en nómina (sin descuento al titular)
-                  </span>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {mostrarSugerencias ? 'Ocultar sugerencias' : 'Sugerir relevo disponible'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setTipoRemuneracion('No remunerado')}
-                  className={`flex flex-col items-start rounded-lg border p-3 text-left transition-colors ${
-                    tipoRemuneracion === 'No remunerado'
-                      ? 'border-red-700 bg-red-50 text-red-950'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="text-xs font-bold">Permiso no remunerado</span>
-                  <span className="mt-0.5 text-[11px] opacity-85">
-                    No se paga este tiempo · RR. HH. evalúa descuento en nómina
+              </div>
+
+              <select
+                id="campo-relevo"
+                value={relevoId}
+                disabled={estado === 'Sin cubrir'}
+                onChange={(e) => {
+                  setRelevoId(e.target.value);
+                  if (e.target.value && estado === 'Pendiente') {
+                    setEstado('Cubierto');
+                  }
+                }}
+                className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-400 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
+              >
+                <option value="">
+                  {estado === 'Sin cubrir'
+                    ? 'No aplica (programa sin cubrir)'
+                    : 'Sin asignar todavía...'}
+                </option>
+                {presentadores
+                  .filter((p) => p.activo && p.id !== titularId)
+                  .map((p) => {
+                    const usados = contarRelevosEnSemana(
+                      relevosExistentes,
+                      p.id,
+                      fecha,
+                      relevoEditar?.id
+                    );
+                    const alLimite = usados >= MAX_RELEVOS_POR_SEMANA;
+                    return (
+                      <option key={p.id} value={p.id} disabled={alLimite}>
+                        {p.nombre} — {usados}/{MAX_RELEVOS_POR_SEMANA} sem.
+                        {alLimite ? ' (En descanso · no disponible)' : ''}
+                      </option>
+                    );
+                  })}
+              </select>
+
+              {(() => {
+                const enDescanso = presentadores.filter(
+                  (p) =>
+                    p.activo &&
+                    contarRelevosEnSemana(
+                      relevosExistentes,
+                      p.id,
+                      fecha,
+                      relevoEditar?.id
+                    ) >= MAX_RELEVOS_POR_SEMANA
+                );
+                if (enDescanso.length === 0) return null;
+                return (
+                  <p className="text-[11px] text-slate-600">
+                    <strong className="text-slate-800">
+                      En descanso esta semana ({MAX_RELEVOS_POR_SEMANA}/{MAX_RELEVOS_POR_SEMANA} cubiertos):
+                    </strong>{' '}
+                    {enDescanso.map((p) => p.nombre).join(', ')}. No se les pueden asignar más relevos hasta la próxima semana.
+                  </p>
+                );
+              })()}
+
+              {estado === 'Cubierto' &&
+                relevoId &&
+                contarRelevosEnSemana(relevosExistentes, relevoId, fecha, relevoEditar?.id) >=
+                  MAX_RELEVOS_POR_SEMANA && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
+                    <strong>En descanso obligatorio:</strong> este presentador ya cubrió{' '}
+                    {MAX_RELEVOS_POR_SEMANA} relevos en la semana {semanaInfo.etiqueta} y no puede
+                    volver a cubrir. Selecciona una de las sugerencias libres abajo.
+                  </div>
+                )}
+
+              {validacionLive.advertenciaChoque && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                    Choque de horario detectado
+                  </p>
+                  <p className="mt-1">
+                    Este presentador ya está asignado a{' '}
+                    <strong>{validacionLive.advertenciaChoque.programaNombre}</strong> el mismo día
+                    de{' '}
+                    {formatearRangoHorario(
+                      validacionLive.advertenciaChoque.horaInicio,
+                      validacionLive.advertenciaChoque.horaFin
+                    )}
+                    . Te recomendamos elegir otra opción disponible.
+                  </p>
+                </div>
+              )}
+
+              {choqueProgramaPropio && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                    Cruce con su propio programa al aire
+                  </p>
+                  <p className="mt-1">
+                    A esa misma hora emite su programa habitual{' '}
+                    <strong>{choqueProgramaPropio.nombre}</strong> (
+                    {formatearRangoHorario(
+                      choqueProgramaPropio.horaInicio,
+                      choqueProgramaPropio.horaFin
+                    )}
+                    ). Verifica que no quede sin conductor.
+                  </p>
+                </div>
+              )}
+
+              {mostrarSugerencias && estado !== 'Sin cubrir' && (
+                <div className="pt-1">
+                  <p className="text-xs font-medium text-slate-600 mb-2">
+                    Sugerencias disponibles (sin choques, menor carga y por debajo de 3/semana):
+                  </p>
+                  {sugerencias.length === 0 ? (
+                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                      No hay presentadores libres sin choque en esa franja horaria. Puedes dejarlo
+                      como Pendiente o revisar los horarios.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {sugerencias.map((sug) => {
+                        const elegido = relevoId === sug.presentador.id;
+                        return (
+                          <button
+                            key={sug.presentador.id}
+                            type="button"
+                            onClick={() => handleAplicarSugerencia(sug.presentador.id)}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                              elegido
+                                ? 'border-orange-600 bg-orange-50 text-slate-900'
+                                : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-slate-900">
+                                {sug.presentador.nombre}
+                              </p>
+                              <p className="truncate text-[11px] text-slate-500">
+                                {sug.tieneProgramaHabitualEnFranja
+                                  ? `Nota: franja de su programa · ${sug.relevosSemana}/3 sem.`
+                                  : sug.razon}
+                              </p>
+                            </div>
+                            {elegido ? (
+                              <Check className="h-4 w-4 shrink-0 text-orange-600" />
+                            ) : (
+                              <UserCheck className="h-4 w-4 shrink-0 text-slate-400" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Bloque 6: Motivo de ausencia (tabla oficial Código / Motivo en bitácora / Cuándo usarlo) + Soporte (Sí / No / Pendiente) */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  6. Motivo de ausencia <span className="text-orange-600">*</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Haz clic en una fila para seleccionar el motivo oficial que quedará en la bitácora.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs">
+                <span className="font-mono-num font-bold text-orange-700">
+                  {obtenerCodigoMotivo(motivo)}
+                </span>
+                <span className="font-semibold text-slate-900">{motivo}</span>
+              </div>
+            </div>
+
+            {/* Tabla interactiva con Código, Motivo en bitácora y Cuándo usarlo */}
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-900 text-white">
+                      <th className="px-3 py-2.5 font-semibold w-10 text-center">Sel.</th>
+                      <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Código</th>
+                      <th className="px-3 py-2.5 font-semibold">Motivo en bitácora</th>
+                      <th className="px-3 py-2.5 font-semibold">Cuándo usarlo</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {CATALOGO_MOTIVOS_AUSENCIA.map((item) => {
+                      const seleccionado = motivo === item.motivo;
+                      return (
+                        <tr
+                          key={item.codigo}
+                          onClick={() => handleSeleccionarMotivo(item.motivo)}
+                          className={`cursor-pointer transition-colors ${
+                            seleccionado
+                              ? 'bg-orange-50/90 text-slate-950'
+                              : 'bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <td className="px-3 py-2.5 text-center align-top">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSeleccionarMotivo(item.motivo);
+                              }}
+                              aria-label={`Seleccionar ${item.codigo} ${item.motivo}`}
+                              className={`inline-flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
+                                seleccionado
+                                  ? 'border-orange-600 bg-orange-600 text-white'
+                                  : 'border-slate-300 bg-white text-transparent hover:border-orange-400'
+                              }`}
+                            >
+                              <Check className="h-3 w-3" />
+                            </button>
+                          </td>
+                          <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                            <span
+                              className={`inline-block rounded px-2 py-0.5 font-mono-num text-[11px] font-bold ${
+                                seleccionado
+                                  ? 'bg-orange-600 text-white'
+                                  : 'bg-slate-100 text-slate-800'
+                              }`}
+                            >
+                              {item.codigo}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 align-top font-semibold text-slate-900">
+                            {item.motivo}
+                          </td>
+                          <td className="px-3 py-2.5 align-top text-slate-600 leading-relaxed">
+                            {item.cuandoUsarlo}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Selector debajo del motivo: ¿Tiene soporte? (define si se le paga o no) */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <FileCheck2 className="h-4 w-4 text-orange-600 shrink-0" />
+                <div>
+                  <span className="block text-xs font-bold text-slate-900">
+                    ¿Tiene soporte? (define si se le paga o no en nómina)
                   </span>
-                </button>
+                  <span className="block text-[11px] text-slate-500">
+                    Elige si el titular presentó soporte válido para el pago, no tiene soporte o quedó pendiente por entregar.
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {OPCIONES_SOPORTE.map((op) => {
+                  const activo = estadoSoporte === op.valor;
+                  return (
+                    <button
+                      key={op.valor}
+                      type="button"
+                      onClick={() => setEstadoSoporte(op.valor)}
+                      className={`flex items-start gap-2.5 rounded-lg border p-3.5 text-left transition-colors ${
+                        activo
+                          ? op.claseActivo
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="mt-0.5">{op.icono}</div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold">{op.titulo}</span>
+                        <span className="mt-0.5 block text-[11px] opacity-85">
+                          {op.subtitulo}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
 
-          {/* Fila 6: 7. Estado del relevo */}
-          <div>
-            <span className="block text-xs font-semibold text-slate-700">
-              7. Estado del relevo <span className="text-orange-600">*</span>
-            </span>
-            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {ESTADOS.map((item) => {
-                const activo = estado === item.valor;
-                return (
-                  <button
-                    key={item.valor}
-                    type="button"
-                    onClick={() => handleCambioEstado(item.valor)}
-                    className={`flex flex-col items-start rounded-lg border p-3 text-left transition-colors ${
-                      activo
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span className="text-sm font-semibold">{item.etiqueta}</span>
-                    <span
-                      className={`mt-0.5 text-xs ${
-                        activo ? 'text-slate-300' : 'text-slate-500'
+          {/* Bloque 7-8: Estado del relevo y Observaciones */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm">
+            <div>
+              <span className="block text-xs font-semibold text-slate-700">
+                7. Estado del relevo <span className="text-orange-600">*</span>
+              </span>
+              <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {ESTADOS.map((item) => {
+                  const activo = estado === item.valor;
+                  return (
+                    <button
+                      key={item.valor}
+                      type="button"
+                      onClick={() => handleCambioEstado(item.valor)}
+                      className={`flex flex-col items-start rounded-lg border p-3 text-left transition-colors ${
+                        activo
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50'
                       }`}
                     >
-                      {item.ayuda}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span className="text-sm font-semibold">{item.etiqueta}</span>
+                      <span
+                        className={`mt-0.5 text-xs ${
+                          activo ? 'text-slate-300' : 'text-slate-500'
+                        }`}
+                      >
+                        {item.ayuda}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="campo-obs" className="block text-xs font-semibold text-slate-700">
+                8. Observaciones
+              </label>
+              <textarea
+                id="campo-obs"
+                rows={3}
+                value={observaciones}
+                onChange={(e) => setObservaciones(e.target.value)}
+                placeholder="Ej. Avisó a las 6:30 a. m., guion listo en carpeta compartida, adjuntó incapacidad..."
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
+              />
             </div>
           </div>
+        </div>
+      </form>
 
-          {/* Fila 7: 8. Observaciones */}
-          <div>
-            <label htmlFor="campo-obs" className="block text-xs font-semibold text-slate-700">
-              8. Observaciones
-            </label>
-            <textarea
-              id="campo-obs"
-              rows={2}
-              value={observaciones}
-              onChange={(e) => setObservaciones(e.target.value)}
-              placeholder="Ej. Avisó a las 6:30 a. m., guion listo en carpeta compartida..."
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
-            />
-          </div>
-
-          {/* Botones de acción */}
-          <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
+      {/* Barra inferior fija con botón Salir y Guardar relevo */}
+      <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-3.5 sm:px-8">
+        <div className="mx-auto flex w-full max-w-5xl flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-slate-500 hidden sm:block">
+            Al presionar <strong>Guardar relevo</strong>, la ficha se guarda en tu nube y vuelves automáticamente a la bitácora.
+          </p>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
             <button
               type="button"
               onClick={onCerrar}
-              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
+              disabled={guardando}
+              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-6 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
             >
-              Cancelar
+              Salir
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-lg bg-orange-600 px-6 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-700 whitespace-nowrap"
+              form="form-relevo-pantalla-completa"
+              disabled={guardando}
+              className="min-h-[44px] rounded-lg bg-[#F04E2A] px-7 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#d93e1b] disabled:opacity-60 whitespace-nowrap"
             >
-              {relevoEditar ? 'Guardar cambios' : 'Guardar relevo'}
+              {guardando
+                ? 'Guardando...'
+                : relevoEditar
+                ? 'Guardar cambios'
+                : 'Guardar relevo'}
             </button>
           </div>
-        </form>
-      </div>
+        </div>
+      </footer>
     </div>
   );
 };

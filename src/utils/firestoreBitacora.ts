@@ -22,8 +22,10 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   BackupData,
   CambioHistorialRelevo,
+  CATALOGO_MOTIVOS_AUSENCIA,
   EstadoRelevo,
-  MOTIVOS_PERMISO,
+  EstadoSoporte,
+  MOTIVOS_AUSENCIA,
   MotivoRelevo,
   Presentador,
   Programa,
@@ -31,8 +33,9 @@ import {
   TipoRemuneracion,
 } from '../types/bitacora';
 import {
-  obtenerTipoRemuneracion,
+  obtenerEstadoSoporte,
   ordenarRelevosRecientePrimero,
+  soporteATipoRemuneracion,
 } from './relevoLogic';
 
 export interface PerfilCoordinador {
@@ -44,13 +47,36 @@ export interface PerfilCoordinador {
   inicializado: boolean;
 }
 
-/** Convierte un motivo antiguo ('Permiso') al nuevo catálogo para no perder registros históricos */
+/** Mapa de respaldo para convertir motivos antiguos o códigos al nuevo catálogo oficial */
+const MAPA_MOTIVOS_LEGADO: Record<string, MotivoRelevo> = {
+  Enfermedad: 'Incapacidad médica general',
+  'Cita médica': 'Cita médica / Terapia vocal',
+  Calamidad: 'Calamidad doméstica',
+  'Licencia o luto': 'Licencia de luto',
+  'Comisión de emisora': 'Transmisión remota / Evento',
+  'Capacitación / Evento': 'Transmisión remota / Evento',
+  'Diligencia personal': 'Permiso personal autorizado',
+  'Estudio / Académico': 'Permiso personal autorizado',
+  'Viaje / Asunto familiar': 'Permiso personal autorizado',
+  'Vacaciones / Descanso': 'Vacaciones / Descanso compensatorio',
+  Permiso: 'Permiso personal autorizado',
+  Otro: 'Permiso personal autorizado',
+};
+
+/** Convierte un motivo antiguo o código al catálogo oficial de Onda Viva */
 function normalizarMotivoPermiso(rawMotivo: unknown): MotivoRelevo {
-  if (rawMotivo === 'Permiso') return 'Diligencia personal';
-  if (typeof rawMotivo === 'string' && (MOTIVOS_PERMISO as readonly string[]).includes(rawMotivo)) {
+  if (typeof rawMotivo !== 'string') return 'Permiso personal autorizado';
+  if ((MOTIVOS_AUSENCIA as readonly string[]).includes(rawMotivo)) {
     return rawMotivo as MotivoRelevo;
   }
-  return 'Otro';
+  const porCodigo = CATALOGO_MOTIVOS_AUSENCIA.find(
+    (item) => item.codigo.toUpperCase() === rawMotivo.trim().toUpperCase()
+  );
+  if (porCodigo) return porCodigo.motivo;
+  if (rawMotivo in MAPA_MOTIVOS_LEGADO) {
+    return MAPA_MOTIVOS_LEGADO[rawMotivo];
+  }
+  return 'Permiso personal autorizado';
 }
 
 const ESTADOS_VALIDOS: EstadoRelevo[] = ['Pendiente', 'Cubierto', 'Sin cubrir'];
@@ -131,10 +157,13 @@ function construirPayloadRelevo(
   const estado: EstadoRelevo = ESTADOS_VALIDOS.includes(r.estado)
     ? r.estado
     : 'Pendiente';
-  const tipoRemuneracion: TipoRemuneracion = obtenerTipoRemuneracion({
+  const estadoSoporte: EstadoSoporte = obtenerEstadoSoporte({
     motivo,
+    estadoSoporte: r.estadoSoporte,
     tipoRemuneracion: r.tipoRemuneracion,
   });
+  const tipoRemuneracion: TipoRemuneracion =
+    soporteATipoRemuneracion(estadoSoporte);
 
   const base = {
     ownerId: uid,
@@ -149,6 +178,7 @@ function construirPayloadRelevo(
     relevoNombre:
       estado === 'Cubierto' ? (r.relevoNombre || '').trim().slice(0, 120) : '',
     motivo,
+    estadoSoporte,
     tipoRemuneracion,
     estado,
     observaciones: (r.observaciones || '').trim().slice(0, 1000),
@@ -438,6 +468,12 @@ export function suscribirEspacioCloud(
           relevoId: String(data.relevoId || ''),
           relevoNombre: String(data.relevoNombre || ''),
           motivo: normalizarMotivoPermiso(data.motivo),
+          estadoSoporte:
+            data.estadoSoporte === 'Si' ||
+            data.estadoSoporte === 'No' ||
+            data.estadoSoporte === 'Pendiente'
+              ? (data.estadoSoporte as EstadoSoporte)
+              : undefined,
           tipoRemuneracion: data.tipoRemuneracion as TipoRemuneracion | undefined,
           estado: (data.estado || 'Pendiente') as EstadoRelevo,
           observaciones: String(data.observaciones || ''),
@@ -501,6 +537,7 @@ export async function actualizarRelevoCloud(
     relevoId: string;
     relevoNombre: string;
     motivo: MotivoRelevo;
+    estadoSoporte: EstadoSoporte;
     tipoRemuneracion: TipoRemuneracion;
     estado: EstadoRelevo;
     observaciones: string;
@@ -523,6 +560,7 @@ export async function actualizarRelevoCloud(
       relevoNombre:
         cambios.estado === 'Cubierto' ? cambios.relevoNombre.trim().slice(0, 120) : '',
       motivo: normalizarMotivoPermiso(cambios.motivo),
+      estadoSoporte: cambios.estadoSoporte,
       tipoRemuneracion: cambios.tipoRemuneracion,
       estado: cambios.estado,
       observaciones: cambios.observaciones.trim().slice(0, 1000),

@@ -13,7 +13,7 @@ import {
   Printer,
 } from 'lucide-react';
 import {
-  MOTIVOS_PERMISO,
+  MOTIVOS_AUSENCIA,
   MotivoRelevo,
   PeriodoReporte,
   Presentador,
@@ -43,6 +43,9 @@ import {
 import {
   calcularEstadisticasPresentadores,
   calcularResumenRecursosHumanos,
+  etiquetaSoportePago,
+  obtenerCodigoMotivo,
+  obtenerEstadoSoporte,
   obtenerTipoRemuneracion,
   ordenarRelevosRecientePrimero,
 } from '../utils/relevoLogic';
@@ -54,7 +57,7 @@ interface ResumenReportesViewProps {
   coordinadoraNombre: string;
 }
 
-const MOTIVOS_ORDEN: readonly MotivoRelevo[] = MOTIVOS_PERMISO;
+const MOTIVOS_ORDEN: readonly MotivoRelevo[] = MOTIVOS_AUSENCIA;
 
 const PERIODOS: { id: PeriodoReporte; label: string }[] = [
   { id: 'diario', label: 'Diario' },
@@ -93,7 +96,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
   const [fechaSemanal, setFechaSemanal] = useState(hoyISO);
   const [mesSeleccionado, setMesSeleccionado] = useState(mesActual);
   const [anioSeleccionado, setAnioSeleccionado] = useState(anioActual);
-  const [filtroRRHH, setFiltroRRHH] = useState<'todos' | 'descuento' | 'remunerado'>('todos');
+  const [filtroRRHH, setFiltroRRHH] = useState<'todos' | 'descuento' | 'pendiente' | 'remunerado'>('todos');
   const [avisoImpresion, setAvisoImpresion] = useState(false);
 
   const semanaSeleccionada = useMemo(
@@ -163,8 +166,10 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
     let horasTotales = 0;
     let remunerados = 0;
     let noRemunerados = 0;
+    let pendientesSoporte = 0;
     let horasRemuneradas = 0;
     let horasNoRemuneradas = 0;
+    let horasPendientesSoporte = 0;
 
     for (const r of relevosPeriodo) {
       const dur = calcularDuracionHoras(r.horaInicio, r.horaFin);
@@ -177,12 +182,16 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         sinCubrir += 1;
       }
 
-      if (obtenerTipoRemuneracion(r) === 'Remunerado') {
+      const rem = obtenerTipoRemuneracion(r);
+      if (rem === 'Remunerado') {
         remunerados += 1;
         horasRemuneradas += dur;
-      } else {
+      } else if (rem === 'No remunerado') {
         noRemunerados += 1;
         horasNoRemuneradas += dur;
+      } else {
+        pendientesSoporte += 1;
+        horasPendientesSoporte += dur;
       }
     }
 
@@ -194,8 +203,10 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
       horasTotales: Math.round(horasTotales * 100) / 100,
       remunerados,
       noRemunerados,
+      pendientesSoporte,
       horasRemuneradas: Math.round(horasRemuneradas * 100) / 100,
       horasNoRemuneradas: Math.round(horasNoRemuneradas * 100) / 100,
+      horasPendientesSoporte: Math.round(horasPendientesSoporte * 100) / 100,
     };
   }, [relevosPeriodo]);
 
@@ -221,6 +232,9 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
   const nominaFiltrada = useMemo(() => {
     if (filtroRRHH === 'descuento') {
       return resumenNomina.filter((r) => r.evaluarDescuento);
+    }
+    if (filtroRRHH === 'pendiente') {
+      return resumenNomina.filter((r) => r.ausenciasPendientesSoporte > 0);
     }
     if (filtroRRHH === 'remunerado') {
       return resumenNomina.filter((r) => r.ausenciasRemuneradas > 0);
@@ -630,15 +644,15 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         </div>
       </div>
 
-      {/* Resumen Remunerado vs No remunerado */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {/* Resumen Soporte y Pago: Sí se paga / No se paga / Pendiente */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-              Ausencias remuneradas · Pago normal
+              Con soporte · Sí se paga
             </p>
             <p className="mt-1 text-xs text-emerald-900">
-              Permisos cubiertos salarialmente: no generan descuento en nómina al titular.
+              Ausencias con soporte válido: conservan pago normal sin descuento.
             </p>
           </div>
           <div className="text-right shrink-0">
@@ -654,10 +668,10 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-red-800">
-              Ausencias no remuneradas · Evaluar descuento RR. HH.
+              Sin soporte · No se paga
             </p>
             <p className="mt-1 text-xs text-red-900">
-              Tiempo no pagado al titular; pasa al informe para evaluación de descuento en nómina.
+              Tiempo sin soporte; pasa a evaluación de descuento en nómina por RR. HH.
             </p>
           </div>
           <div className="text-right shrink-0">
@@ -666,6 +680,25 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
             </p>
             <p className="font-mono-num text-xs font-semibold text-red-700">
               {formatearHoras(resumenPeriodo.horasNoRemuneradas)}
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+              Soporte pendiente · Por revisar
+            </p>
+            <p className="mt-1 text-xs text-amber-900">
+              Falta entregar soporte para definir si se paga o se descuenta.
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="font-mono-num text-2xl font-bold text-amber-800">
+              {resumenPeriodo.pendientesSoporte}
+            </p>
+            <p className="font-mono-num text-xs font-semibold text-amber-700">
+              {formatearHoras(resumenPeriodo.horasPendientesSoporte)}
             </p>
           </div>
         </div>
@@ -836,15 +869,15 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         </div>
       </div>
 
-      {/* Gráfica 3: Tipos de permiso y novedades */}
+      {/* Gráfica 3: Motivos de ausencia codificados */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 print-break-inside-avoid">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              Relevos por tipo de permiso · {periodoTitulo}
+              Relevos por motivo de ausencia · {periodoTitulo}
             </h3>
             <p className="text-xs text-slate-500">
-              Permisos y novedades reportados por los presentadores titulares
+              Clasificación oficial por código de ausencia reportada
             </p>
           </div>
           <span className="text-xs font-mono-num font-semibold text-slate-600">
@@ -861,7 +894,12 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                 className="rounded-lg border border-slate-100 bg-slate-50/70 p-3 space-y-2"
               >
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-800">{m.motivo}</span>
+                  <span className="text-xs font-semibold text-slate-800">
+                    <span className="mr-1 font-mono-num text-[10px] font-bold text-orange-700">
+                      {obtenerCodigoMotivo(m.motivo)}
+                    </span>
+                    {m.motivo}
+                  </span>
                   <span className="font-mono-num text-sm font-bold text-slate-900">
                     {m.cantidad}
                   </span>
@@ -927,7 +965,18 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Por evaluar descuento ({resumenNomina.filter((r) => r.evaluarDescuento).length})
+              Sin soporte / No pago ({resumenNomina.filter((r) => r.evaluarDescuento).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltroRRHH('pendiente')}
+              className={`min-h-[32px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                filtroRRHH === 'pendiente'
+                  ? 'bg-white text-amber-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Soporte pendiente ({resumenNomina.filter((r) => r.ausenciasPendientesSoporte > 0).length})
             </button>
             <button
               type="button"
@@ -938,11 +987,11 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Con pago normal ({resumenNomina.filter((r) => r.ausenciasRemuneradas > 0).length})
+              Con soporte / Se paga ({resumenNomina.filter((r) => r.ausenciasRemuneradas > 0).length})
             </button>
           </div>
           <span className="text-xs text-slate-500">
-            Total horas a evaluar para descuento:{' '}
+            Total horas sin soporte:{' '}
             <strong className="font-mono-num text-red-700">
               {formatearHoras(resumenPeriodo.horasNoRemuneradas)}
             </strong>
@@ -959,10 +1008,10 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <th className="px-4 py-3 font-semibold">Presentador titular</th>
-                  <th className="px-4 py-3 font-semibold text-right">Ausencias totales</th>
-                  <th className="px-4 py-3 font-semibold text-right">Remuneradas (Pago normal)</th>
-                  <th className="px-4 py-3 font-semibold text-right">No remuneradas (Sin pago)</th>
-                  <th className="px-4 py-3 font-semibold text-right">Turnos sin cubrir</th>
+                  <th className="px-4 py-3 font-semibold text-right">Ausencias</th>
+                  <th className="px-4 py-3 font-semibold text-right">Sí soporte (Se paga)</th>
+                  <th className="px-4 py-3 font-semibold text-right">No soporte (No paga)</th>
+                  <th className="px-4 py-3 font-semibold text-right">Soporte pendiente</th>
                   <th className="px-4 py-3 font-semibold text-right">Concepto para RR. HH.</th>
                 </tr>
               </thead>
@@ -981,16 +1030,20 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                     <td className="px-4 py-3 text-right font-mono-num font-semibold text-red-700">
                       {row.ausenciasNoRemuneradas} ({formatearHoras(row.horasNoRemuneradas)})
                     </td>
-                    <td className="px-4 py-3 text-right font-mono-num text-slate-700">
-                      {row.vecesSinCubrir}
+                    <td className="px-4 py-3 text-right font-mono-num font-semibold text-amber-700">
+                      {row.ausenciasPendientesSoporte} ({formatearHoras(row.horasPendientesSoporte)})
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">
                       {row.evaluarDescuento ? (
                         <span className="text-red-700">
                           Evaluar descuento ({formatearHoras(row.horasNoRemuneradas)})
                         </span>
+                      ) : row.ausenciasPendientesSoporte > 0 ? (
+                        <span className="text-amber-700">
+                          Verificar soporte ({formatearHoras(row.horasPendientesSoporte)})
+                        </span>
                       ) : (
-                        <span className="text-emerald-700">Pago normal · sin descuento</span>
+                        <span className="text-emerald-700">Pago normal · con soporte</span>
                       )}
                     </td>
                   </tr>
@@ -1086,15 +1139,22 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                     {formatearRangoHorario(r.horaInicio, r.horaFin)})
                   </span>{' '}
                   · Titular: {r.titularNombre} ·{' '}
-                  <span
-                    className={
-                      obtenerTipoRemuneracion(r) === 'Remunerado'
-                        ? 'text-emerald-700 font-semibold'
-                        : 'text-red-700 font-semibold'
-                    }
-                  >
-                    {obtenerTipoRemuneracion(r)}
-                  </span>
+                  {(() => {
+                    const sop = obtenerEstadoSoporte(r);
+                    return (
+                      <span
+                        className={
+                          sop === 'Si'
+                            ? 'text-emerald-700 font-semibold'
+                            : sop === 'No'
+                            ? 'text-red-700 font-semibold'
+                            : 'text-amber-700 font-semibold'
+                        }
+                      >
+                        {etiquetaSoportePago(sop)}
+                      </span>
+                    );
+                  })()}
                 </div>
                 <StatusBadge estado={r.estado} detallado />
               </div>
@@ -1124,14 +1184,14 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                   <th className="px-3 py-2.5 font-semibold">Horario</th>
                   <th className="px-3 py-2.5 font-semibold">Titular</th>
                   <th className="px-3 py-2.5 font-semibold">Relevo</th>
-                  <th className="px-3 py-2.5 font-semibold">Tipo de permiso</th>
-                  <th className="px-3 py-2.5 font-semibold">Nómina</th>
+                  <th className="px-3 py-2.5 font-semibold">Motivo de ausencia</th>
+                  <th className="px-3 py-2.5 font-semibold">Soporte / Pago</th>
                   <th className="px-3 py-2.5 font-semibold">Estado</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {relevosPeriodo.map((r) => {
-                  const rem = obtenerTipoRemuneracion(r);
+                  const soporte = obtenerEstadoSoporte(r);
                   return (
                     <tr key={r.id}>
                       <td className="px-3 py-2 font-mono-num whitespace-nowrap">
@@ -1147,13 +1207,22 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                       <td className="px-3 py-2 font-medium">
                         {r.relevoNombre || '—'}
                       </td>
-                      <td className="px-3 py-2">{r.motivo}</td>
+                      <td className="px-3 py-2">
+                        <span className="mr-1 font-mono-num text-[10px] font-bold text-slate-600">
+                          {obtenerCodigoMotivo(r.motivo)}
+                        </span>
+                        {r.motivo}
+                      </td>
                       <td
                         className={`px-3 py-2 font-semibold whitespace-nowrap ${
-                          rem === 'Remunerado' ? 'text-emerald-700' : 'text-red-700'
+                          soporte === 'Si'
+                            ? 'text-emerald-700'
+                            : soporte === 'No'
+                            ? 'text-red-700'
+                            : 'text-amber-700'
                         }`}
                       >
-                        {rem}
+                        {etiquetaSoportePago(soporte)}
                       </td>
                       <td className="px-3 py-2 font-semibold">{r.estado}</td>
                     </tr>

@@ -170,6 +170,7 @@ service cloud.firestore {
           'relevoId',
           'relevoNombre',
           'motivo',
+          'estadoSoporte',
           'tipoRemuneracion',
           'estado',
           'observaciones',
@@ -196,8 +197,20 @@ service cloud.firestore {
         data.titularNombre is string && data.titularNombre.size() >= 1 && data.titularNombre.size() <= 120 &&
         data.relevoId is string && data.relevoId.size() <= 128 &&
         data.relevoNombre is string && data.relevoNombre.size() <= 120 &&
-        data.motivo is string && data.motivo.size() <= 40 &&
+        data.motivo is string && data.motivo.size() <= 60 &&
         data.motivo in [
+          'Afección vocal / Disfonía',
+          'Incapacidad médica general',
+          'Cita médica / Terapia vocal',
+          'Transmisión remota / Evento',
+          'Turno pregrabado autorizado',
+          'Calamidad doméstica',
+          'Licencia de luto',
+          'Licencia maternidad / paternidad',
+          'Permiso personal autorizado',
+          'Falla de transporte / Orden público',
+          'Ausencia no justificada',
+          'Vacaciones / Descanso compensatorio',
           'Enfermedad',
           'Cita médica',
           'Calamidad',
@@ -211,8 +224,9 @@ service cloud.firestore {
           'Otro',
           'Permiso'
         ] &&
+        (!('estadoSoporte' in data) || (data.estadoSoporte is string && data.estadoSoporte.size() <= 20 && data.estadoSoporte in ['Si', 'No', 'Pendiente'])) &&
         data.tipoRemuneracion is string && data.tipoRemuneracion.size() <= 20 &&
-        data.tipoRemuneracion in ['Remunerado', 'No remunerado'] &&
+        data.tipoRemuneracion in ['Remunerado', 'No remunerado', 'Pendiente'] &&
         data.estado is string && data.estado.size() <= 20 &&
         data.estado in ['Pendiente', 'Cubierto', 'Sin cubrir'] &&
         data.observaciones is string && data.observaciones.size() <= 1000 &&
@@ -348,6 +362,7 @@ service cloud.firestore {
               'relevoId',
               'relevoNombre',
               'motivo',
+              'estadoSoporte',
               'tipoRemuneracion',
               'estado',
               'observaciones',

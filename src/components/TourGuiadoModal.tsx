@@ -68,18 +68,18 @@ const PREGUNTAS_FRECUENTES: PreguntaFrecuente[] = [
     tema: 'Registrar relevo',
     pregunta: '¿Qué son los 8 datos de la Ficha de relevo y qué horarios se permiten?',
     respuesta:
-      'Los campos van en orden del 1 al 8: 1) Fecha, 2) Programa, 3) Horario (respetando el horario tradicional: lunes a viernes de 7:00 a. m. a 5:00 p. m. y sábados de 7:00 a. m. a 12:00 m.), 4) Titular, 5) Relevo, 6) Tipo de permiso / novedad (enfermedad, cita médica, calamidad, licencia, comisión, diligencia personal, etc., marcando si es Remunerado o No remunerado), 7) Estado y 8) Observaciones.',
+      'El formulario se abre en pantalla completa del 1 al 8: 1) Fecha, 2) Programa, 3) Horario tradicional (Lun–Vie 7:00 a. m.–5:00 p. m., Sáb 7:00 a. m.–12:00 m.), 4) Titular, 5) Relevo, 6) Motivo de ausencia (tabla oficial con código INC-V, INC-G, CIT-M, REM-E, etc. y si tiene soporte Sí/No/Pendiente), 7) Estado y 8) Observaciones. Al guardar vuelves a la bitácora, o puedes usar el botón "Salir".',
     pasoRelacionado: 0,
-    palabrasClave: ['ficha', '8 datos', 'ocho', 'campos', 'formulario', 'registrar', 'nuevo', 'motivo', 'permiso', 'novedad', 'observaciones', 'horario', 'tradicional', '7 a 5', 'sabado'],
+    palabrasClave: ['ficha', '8 datos', 'ocho', 'campos', 'formulario', 'registrar', 'nuevo', 'motivo', 'ausencia', 'observaciones', 'horario', 'tradicional', 'pantalla completa', 'salir'],
   },
   {
     id: 'remunerado-rrhh',
-    tema: 'Nómina y RR. HH.',
-    pregunta: '¿Qué diferencia hay entre permiso Remunerado y No remunerado?',
+    tema: 'Soporte, Nómina y RR. HH.',
+    pregunta: '¿Qué significan Sí, No y Pendiente en soporte y pago?',
     respuesta:
-      'Debajo de "Tipo de permiso / novedad" puedes elegir si el permiso fue Remunerado (el titular recibe su pago normal sin descuento) o No remunerado (ese tiempo no se paga y pasa al Informe de Recursos Humanos para que evalúen descuento en nómina).',
+      'Debajo de la tabla "Motivo de ausencia" eliges si tiene soporte: "Sí" (con soporte, se paga normal), "No" (sin soporte, no se paga y pasa a evaluación de descuento en RR. HH.) o "Pendiente" (soporte por entregar, pago en revisión).',
     pasoRelacionado: 4,
-    palabrasClave: ['remunerado', 'no remunerado', 'nomina', 'descuento', 'pago', 'recursos humanos', 'rrhh', 'sueldo', 'permiso'],
+    palabrasClave: ['soporte', 'remunerado', 'no remunerado', 'pendiente', 'nomina', 'descuento', 'pago', 'recursos humanos', 'rrhh', 'sueldo'],
   },
   {
     id: 'regla-3-descanso',
@@ -220,9 +220,9 @@ const PASOS_TOUR: PasoTour[] = [
       'Este botón naranja siempre está visible arriba para anotar cualquier ausencia o reemplazo en segundos sin perderte entre menús.',
     detalles: [
       'Al elegir un programa, la fecha, el horario habitual y el titular se rellenan solos respetando el horario tradicional (Lun–Vie 7:00 a. m.–5:00 p. m., Sáb 7:00 a. m.–12:00 m.).',
-      'Sigue el orden exacto del 1 al 8: fecha, programa, horario, titular, relevo, tipo de permiso/novedad (con opción Remunerado o No remunerado), estado y observaciones.',
+      'Se abre en pantalla completa del 1 al 8: en el punto 6 eliges el Motivo de ausencia en la tabla con código y criterio, y marcas si tiene soporte (Sí se paga / No se paga / Pendiente).',
       'Muestra sugerencias ordenadas de quién está libre y con menos carga esa semana.',
-      'Bloquea automáticamente a quien ya tiene 3 relevos en la semana y avisa si hay cruce con otro relevo o con su propio programa.',
+      'Al presionar "Guardar relevo" guarda y vuelve automático a la bitácora, o puedes salir en cualquier momento con el botón "Salir" abajo.',
     ],
     preguntasIds: ['ficha-8-datos', 'remunerado-rrhh', 'sugerencias-relevo', 'choque-horario'],
     icono: <Plus className="h-4 w-4 text-[#F04E2A]" />,

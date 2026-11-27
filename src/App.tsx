@@ -68,7 +68,9 @@ import {
 } from './utils/firestoreBitacora';
 import {
   detectarChoquesHorario,
-  obtenerTipoRemuneracion,
+  obtenerCodigoMotivo,
+  obtenerEstadoSoporte,
+  soporteATipoRemuneracion,
 } from './utils/relevoLogic';
 
 type VistaActiva = 'bitacora' | 'parrilla' | 'equipo' | 'resumen';
@@ -323,12 +325,21 @@ export default function App() {
               `Horario: ${previo.horaInicio}-${previo.horaFin} → ${datos.horaInicio}-${datos.horaFin}`
             );
           }
-          const remPrev = obtenerTipoRemuneracion(previo);
-          const remNueva = obtenerTipoRemuneracion(datos);
-          if (remPrev !== remNueva) {
-            cambios.push(`Nómina: ${remPrev} → ${remNueva}`);
+          const sopPrev = obtenerEstadoSoporte(previo);
+          const sopNuevo = obtenerEstadoSoporte(datos);
+          if (sopPrev !== sopNuevo) {
+            cambios.push(`Soporte/Pago: ${sopPrev} → ${sopNuevo}`);
+          }
+          if (previo.motivo !== datos.motivo) {
+            cambios.push(
+              `Motivo: ${obtenerCodigoMotivo(previo.motivo)} → ${obtenerCodigoMotivo(
+                datos.motivo
+              )}`
+            );
           }
         }
+        const estadoSoporteFinal = obtenerEstadoSoporte(datos);
+        const tipoRemFinal = soporteATipoRemuneracion(estadoSoporteFinal);
         const entradaHistorial: CambioHistorialRelevo = {
           id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           fechaHora: ahora,
@@ -350,7 +361,8 @@ export default function App() {
           relevoId: datos.relevoId,
           relevoNombre: datos.relevoNombre,
           motivo: datos.motivo,
-          tipoRemuneracion: obtenerTipoRemuneracion(datos),
+          estadoSoporte: estadoSoporteFinal,
+          tipoRemuneracion: tipoRemFinal,
           estado: datos.estado,
           observaciones: datos.observaciones,
           actualizadoPor: actor,
@@ -359,7 +371,8 @@ export default function App() {
         });
         mostrarToast('Relevo actualizado y guardado en la nube.');
       } else {
-        const remNueva = obtenerTipoRemuneracion(datos);
+        const estadoSoporteFinal = obtenerEstadoSoporte(datos);
+        const remNueva = soporteATipoRemuneracion(estadoSoporteFinal);
         const entradaCreacion: CambioHistorialRelevo = {
           id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           fechaHora: ahora,
@@ -367,11 +380,12 @@ export default function App() {
           accion: 'Creado',
           detalle:
             datos.estado === 'Cubierto' && datos.relevoNombre
-              ? `Registrado como Cubierto por ${datos.relevoNombre} (${remNueva})`
-              : `Registrado con estado ${datos.estado} (${remNueva})`,
+              ? `Registrado como Cubierto por ${datos.relevoNombre} (Soporte: ${estadoSoporteFinal})`
+              : `Registrado con estado ${datos.estado} (Soporte: ${estadoSoporteFinal})`,
         };
         await crearRelevoCloud(usuarioFirebase.uid, {
           ...datos,
+          estadoSoporte: estadoSoporteFinal,
           tipoRemuneracion: remNueva,
           creadoEn: ahora,
           creadoPor: actor,
