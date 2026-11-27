@@ -29,6 +29,7 @@ import {
   ChoqueHorario,
   EstadoRelevo,
   FiltrosBitacora,
+  MotivoPersonalizado,
   Presentador,
   Programa,
   Relevo,
@@ -60,6 +61,7 @@ interface BitacoraViewProps {
   presentadores: Presentador[];
   programas: Programa[];
   choques: ChoqueHorario[];
+  motivosPersonalizados?: MotivoPersonalizado[];
   filtros: FiltrosBitacora;
   usuarioNombre: string;
   miPresentadorId: string;
@@ -106,6 +108,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
   presentadores,
   programas,
   choques,
+  motivosPersonalizados = [],
   filtros,
   usuarioNombre,
   miPresentadorId,
@@ -159,7 +162,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
     const fechaTxt = formatearFechaLarga(r.fecha);
     const soporte = obtenerEstadoSoporte(r);
     const remTexto = etiquetaSoportePago(soporte);
-    const codigo = obtenerCodigoMotivo(r.motivo);
+    const codigo = obtenerCodigoMotivo(r.motivo, motivosPersonalizados, r.motivoCodigo);
     const mensaje =
       r.estado === 'Cubierto' && r.relevoNombre
         ? `Onda Viva · Confirmación de relevo: ${r.relevoNombre} cubrirá a ${r.titularNombre} en "${r.programaNombre}" el ${fechaTxt} (${horario}). Motivo de ausencia: [${codigo}] ${r.motivo} · ${remTexto}.`
@@ -176,8 +179,8 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
 
   /** Filtra y ordena los relevos del más reciente al más antiguo según los filtros activos */
   const relevosFiltrados = useMemo(
-    () => filtrarRelevos(relevos, filtros),
-    [relevos, filtros]
+    () => filtrarRelevos(relevos, filtros, motivosPersonalizados),
+    [relevos, filtros, motivosPersonalizados]
   );
 
   /** Descarga la vista actual de relevos en formato CSV para Excel o Google Sheets */
@@ -581,7 +584,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
                         <td className="px-4 py-3.5 align-top max-w-[270px]">
                           <div className="flex items-start gap-1.5 text-xs font-semibold text-slate-800">
                             <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-slate-700">
-                              {obtenerCodigoMotivo(r.motivo)}
+                              {obtenerCodigoMotivo(r.motivo, motivosPersonalizados, r.motivoCodigo)}
                             </span>
                             <span>{r.motivo}</span>
                           </div>
@@ -748,7 +751,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
                           Motivo de ausencia y soporte
                         </span>
                         <span className="font-semibold text-slate-800">
-                          [{obtenerCodigoMotivo(r.motivo)}] {r.motivo}
+                          [{obtenerCodigoMotivo(r.motivo, motivosPersonalizados, r.motivoCodigo)}] {r.motivo}
                         </span>
                         {(() => {
                           const soporte = obtenerEstadoSoporte(r);
@@ -913,7 +916,11 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
                 </p>
                 <p className="mt-1 text-base font-bold text-slate-900">
                   <span className="mr-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono-num text-xs font-bold text-slate-700">
-                    {obtenerCodigoMotivo(fichaSeleccionada.motivo)}
+                    {obtenerCodigoMotivo(
+                      fichaSeleccionada.motivo,
+                      motivosPersonalizados,
+                      fichaSeleccionada.motivoCodigo
+                    )}
                   </span>
                   {fichaSeleccionada.motivo}
                 </p>

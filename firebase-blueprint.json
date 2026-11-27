@@ -127,6 +127,18 @@
           "type": "string",
           "maxLength": 128
         },
+        "titularSecundarioId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "titularAlternoId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "titularAlternoSecundarioId": {
+          "type": "string",
+          "maxLength": 128
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -202,33 +214,12 @@
         },
         "motivo": {
           "type": "string",
-          "maxLength": 60,
-          "enum": [
-            "Afección vocal / Disfonía",
-            "Incapacidad médica general",
-            "Cita médica / Terapia vocal",
-            "Transmisión remota / Evento",
-            "Turno pregrabado autorizado",
-            "Calamidad doméstica",
-            "Licencia de luto",
-            "Licencia maternidad / paternidad",
-            "Permiso personal autorizado",
-            "Falla de transporte / Orden público",
-            "Ausencia no justificada",
-            "Vacaciones / Descanso compensatorio",
-            "Enfermedad",
-            "Cita médica",
-            "Calamidad",
-            "Licencia o luto",
-            "Comisión de emisora",
-            "Capacitación / Evento",
-            "Diligencia personal",
-            "Estudio / Académico",
-            "Viaje / Asunto familiar",
-            "Vacaciones / Descanso",
-            "Otro",
-            "Permiso"
-          ]
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "motivoCodigo": {
+          "type": "string",
+          "maxLength": 20
         },
         "estadoSoporte": {
           "type": "string",
@@ -298,6 +289,66 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MotivoPersonalizado": {
+      "title": "MotivoPersonalizado",
+      "description": "Código y motivo de ausencia personalizado creado por la coordinación de Onda Viva.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "codigo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "motivo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "categoria": {
+          "type": "string",
+          "maxLength": 60,
+          "enum": [
+            "Salud y atención médica",
+            "Operación y programación",
+            "Licencias y calamidad",
+            "Permisos, transporte y novedades"
+          ]
+        },
+        "cuandoUsarlo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "soportePorDefecto": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["Si", "No", "Pendiente"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "codigo",
+        "motivo",
+        "categoria",
+        "cuandoUsarlo",
+        "soportePorDefecto",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -316,6 +367,10 @@
     "/users/{userId}/relevos/{relevoId}": {
       "schema": { "$ref": "#/entities/Relevo" },
       "description": "Bitácora de relevos y novedades de nómina del espacio de coordinación."
+    },
+    "/users/{userId}/motivos/{motivoId}": {
+      "schema": { "$ref": "#/entities/MotivoPersonalizado" },
+      "description": "Códigos y motivos de ausencia personalizados de la coordinación."
     }
   }
 }

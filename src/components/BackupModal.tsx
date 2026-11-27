@@ -7,7 +7,13 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { BackupData, Presentador, Programa, Relevo } from '../types/bitacora';
+import {
+  BackupData,
+  MotivoPersonalizado,
+  Presentador,
+  Programa,
+  Relevo,
+} from '../types/bitacora';
 import { parsearBackupJSON } from '../utils/relevoLogic';
 import { toISODateLocal } from '../utils/dateUtils';
 
@@ -16,6 +22,7 @@ interface BackupModalProps {
   presentadores: Presentador[];
   programas: Programa[];
   relevos: Relevo[];
+  motivosPersonalizados?: MotivoPersonalizado[];
   onRestaurarBackup: (backup: BackupData) => void;
   onSolicitarEmpezarDeCero: () => void;
   onSolicitarCargarEjemplo: () => void;
@@ -27,6 +34,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   presentadores,
   programas,
   relevos,
+  motivosPersonalizados = [],
   onRestaurarBackup,
   onSolicitarEmpezarDeCero,
   onSolicitarCargarEjemplo,
@@ -46,6 +54,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       presentadores,
       programas,
       relevos,
+      motivosPersonalizados,
     };
     const json = JSON.stringify(payload, null, 2);
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });

@@ -8,6 +8,7 @@
 import {
   BackupData,
   CATALOGO_MOTIVOS_AUSENCIA,
+  CatalogoMotivoAusencia,
   ChoqueHorario,
   EstadisticaPresentador,
   EstadoSoporte,
@@ -270,8 +271,62 @@ export function calcularEstadisticasPresentadores(
 }
 
 /**
+ * Devuelve los IDs de los presentadores titulares asignados a un programa en un día específico
+ * (0=dom, 1=lun..6=sáb). Si el programa rota equipo martes/jueves y tiene titularAlternoId, usa ese equipo.
+ */
+export function obtenerTitularesProgramaEnDia(
+  prog: Programa,
+  dayOfWeek?: number
+): string[] {
+  const esMarJue = dayOfWeek === 2 || dayOfWeek === 4;
+  const crudos =
+    esMarJue && prog.titularAlternoId
+      ? [prog.titularAlternoId, prog.titularAlternoSecundarioId || '']
+      : [prog.titularDefaultId || '', prog.titularSecundarioId || ''];
+  const unicos: string[] = [];
+  for (const id of crudos) {
+    if (id && !unicos.includes(id)) unicos.push(id);
+  }
+  return unicos;
+}
+
+/**
+ * Devuelve todos los IDs de presentadores titulares vinculados a un programa en la semana.
+ */
+export function obtenerTodosTitularesPrograma(prog: Programa): string[] {
+  const crudos = [
+    prog.titularDefaultId || '',
+    prog.titularSecundarioId || '',
+    prog.titularAlternoId || '',
+    prog.titularAlternoSecundarioId || '',
+  ];
+  const unicos: string[] = [];
+  for (const id of crudos) {
+    if (id && !unicos.includes(id)) unicos.push(id);
+  }
+  return unicos;
+}
+
+/**
+ * Si el programa se conduce en pareja ese día y falta uno de los dos, devuelve el ID del otro compañero
+ * para saber a quién hay que buscarle pareja al aire.
+ */
+export function obtenerCompaneroPareja(
+  prog: Programa | undefined,
+  titularAusenteId: string,
+  dayOfWeek?: number
+): string {
+  if (!prog || !titularAusenteId) return '';
+  const titularesDia = obtenerTitularesProgramaEnDia(prog, dayOfWeek);
+  if (titularesDia.length < 2 || !titularesDia.includes(titularAusenteId)) {
+    return '';
+  }
+  return titularesDia.find((id) => id !== titularAusenteId) || '';
+}
+
+/**
  * Motor de sugerencia inteligente de relevos (Nivel 1 #5).
- * Filtra quienes no pueden (titular, inactivos, >=3 en la semana, con choque horario)
+ * Filtra quienes no pueden (titular, compañero de pareja ya en cabina, inactivos, >=3 en la semana, con choque horario)
  * y ordena priorizando equidad y disponibilidad.
  */
 export function sugerirRelevosDisponibles(
@@ -283,6 +338,7 @@ export function sugerirRelevosDisponibles(
     horaInicio: string;
     horaFin: string;
     titularId: string;
+    companeroParejaId?: string;
     excluirRelevoId?: string;
     evitarPresentadorId?: string;
   }
@@ -295,6 +351,7 @@ export function sugerirRelevosDisponibles(
   for (const p of presentadores) {
     if (!p.activo) continue;
     if (p.id === params.titularId) continue;
+    if (params.companeroParejaId && p.id === params.companeroParejaId) continue;
     if (params.evitarPresentadorId && p.id === params.evitarPresentadorId) continue;
 
     const relevosSemana = contarRelevosEnSemana(
@@ -315,11 +372,11 @@ export function sugerirRelevosDisponibles(
     );
     if (choque) continue;
 
-    // Verificar si tiene un programa fijo propio en esa misma franja horaria y día
+    // Verificar si tiene un programa fijo propio (solo o en pareja) en esa misma franja horaria y día
     const diaSemana = parseISODateLocal(params.fecha).getDay();
     const tieneProgramaHabitualEnFranja = programas.some(
       (prog) =>
-        prog.titularDefaultId === p.id &&
+        obtenerTitularesProgramaEnDia(prog, diaSemana).includes(p.id) &&
         programaEmiteEnDia(prog.dias, diaSemana) &&
         seCruzanHorarios(params.horaInicio, params.horaFin, prog.horaInicio, prog.horaFin)
     );
@@ -360,16 +417,36 @@ export function sugerirRelevosDisponibles(
   });
 }
 
-/** Devuelve el código operativo (ej. INC-V) asociado a un motivo de ausencia */
-export function obtenerCodigoMotivo(motivo: MotivoRelevo | string): string {
-  const encontrado = CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === motivo);
-  return encontrado?.codigo ?? 'OTRO';
+/** Combina el catálogo oficial con los códigos personalizados de la coordinación */
+export function combinarCatalogoMotivos(
+  motivosExtra: readonly CatalogoMotivoAusencia[] = []
+): CatalogoMotivoAusencia[] {
+  return [...CATALOGO_MOTIVOS_AUSENCIA, ...motivosExtra];
+}
+
+/** Devuelve el código operativo (ej. INC-V o personalizado) asociado a un motivo de ausencia */
+export function obtenerCodigoMotivo(
+  motivo: MotivoRelevo | string,
+  motivosExtra: readonly CatalogoMotivoAusencia[] = [],
+  codigoGuardado?: string
+): string {
+  const oficial = CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === motivo);
+  if (oficial) return oficial.codigo;
+  const personalizado = motivosExtra.find((item) => item.motivo === motivo);
+  if (personalizado) return personalizado.codigo;
+  if (codigoGuardado && codigoGuardado.trim()) return codigoGuardado.trim();
+  return 'OTRO';
 }
 
 /** Devuelve el estado de soporte sugerido por defecto según el motivo de ausencia */
-export function soportePorDefectoDeMotivo(motivo: MotivoRelevo): EstadoSoporte {
-  const encontrado = CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === motivo);
-  return encontrado?.soportePorDefecto ?? 'Pendiente';
+export function soportePorDefectoDeMotivo(
+  motivo: MotivoRelevo,
+  motivosExtra: readonly CatalogoMotivoAusencia[] = []
+): EstadoSoporte {
+  const oficial = CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === motivo);
+  if (oficial) return oficial.soportePorDefecto;
+  const personalizado = motivosExtra.find((item) => item.motivo === motivo);
+  return personalizado?.soportePorDefecto ?? 'Pendiente';
 }
 
 /** Convierte el estado de soporte (Sí/No/Pendiente) al estado salarial de RR. HH. */
@@ -406,7 +483,11 @@ export function obtenerEstadoSoporte(
 }
 
 /** Filtra relevos según criterios de Nivel 2 (incluye búsqueda por código de motivo) */
-export function filtrarRelevos(relevos: Relevo[], filtros: FiltrosBitacora): Relevo[] {
+export function filtrarRelevos(
+  relevos: Relevo[],
+  filtros: FiltrosBitacora,
+  motivosExtra: readonly CatalogoMotivoAusencia[] = []
+): Relevo[] {
   const q = filtros.busqueda.trim().toLowerCase();
 
   return ordenarRelevosRecientePrimero(relevos).filter((r) => {
@@ -430,7 +511,7 @@ export function filtrarRelevos(relevos: Relevo[], filtros: FiltrosBitacora): Rel
       return false;
     }
     if (q) {
-      const codigo = obtenerCodigoMotivo(r.motivo);
+      const codigo = obtenerCodigoMotivo(r.motivo, motivosExtra, r.motivoCodigo);
       const texto = [
         r.programaNombre,
         r.titularNombre,
@@ -470,6 +551,7 @@ export function evaluarDisponibilidadTurno(
     horaInicio: string;
     horaFin: string;
     titularId?: string;
+    companeroParejaId?: string;
   }
 ): ResultadoDisponibilidad {
   const disponibles = sugerirRelevosDisponibles(presentadores, programas, relevos, {
@@ -477,6 +559,7 @@ export function evaluarDisponibilidadTurno(
     horaInicio: params.horaInicio,
     horaFin: params.horaFin,
     titularId: params.titularId || '',
+    companeroParejaId: params.companeroParejaId,
   });
   const idsDisponibles = new Set(disponibles.map((d) => d.presentador.id));
 
@@ -490,6 +573,12 @@ export function evaluarDisponibilidadTurno(
       noDisponibles.push({
         presentador: p,
         motivo: 'Es el titular ausente de este programa',
+        relevosSemana,
+      });
+    } else if (params.companeroParejaId && p.id === params.companeroParejaId) {
+      noDisponibles.push({
+        presentador: p,
+        motivo: 'Ya conduce este programa en pareja (se le busca reemplazo)',
         relevosSemana,
       });
     } else if (relevosSemana >= MAX_RELEVOS_POR_SEMANA) {

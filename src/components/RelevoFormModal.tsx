@@ -15,9 +15,11 @@ import {
   Clock,
   FileCheck2,
   HeartPulse,
+  Plus,
   Radio,
   ShieldAlert,
   Sparkles,
+  Trash2,
   UserCheck,
   XCircle,
 } from 'lucide-react';
@@ -27,6 +29,7 @@ import {
   CategoriaMotivoAusencia,
   EstadoRelevo,
   EstadoSoporte,
+  MotivoPersonalizado,
   MotivoRelevo,
   Presentador,
   Programa,
@@ -43,10 +46,13 @@ import {
   validarHorarioTradicional,
 } from '../utils/dateUtils';
 import {
+  combinarCatalogoMotivos,
   contarRelevosEnSemana,
   MAX_RELEVOS_POR_SEMANA,
   obtenerCodigoMotivo,
+  obtenerCompaneroPareja,
   obtenerEstadoSoporte,
+  obtenerTitularesProgramaEnDia,
   seCruzanHorarios,
   soporteATipoRemuneracion,
   soportePorDefectoDeMotivo,
@@ -68,6 +74,11 @@ interface RelevoFormModalProps {
   presentadores: Presentador[];
   programas: Programa[];
   relevosExistentes: Relevo[];
+  motivosPersonalizados?: MotivoPersonalizado[];
+  onCrearMotivoPersonalizado?: (
+    datos: Omit<MotivoPersonalizado, 'id' | 'esPersonalizado'>
+  ) => Promise<void> | void;
+  onEliminarMotivoPersonalizado?: (motivoId: string) => Promise<void> | void;
   onGuardar: (
     relevo: Omit<Relevo, 'id' | 'creadoEn'>,
     idExistente?: string
@@ -118,6 +129,9 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
   presentadores,
   programas,
   relevosExistentes,
+  motivosPersonalizados = [],
+  onCrearMotivoPersonalizado,
+  onEliminarMotivoPersonalizado,
   onGuardar,
   onCerrar,
 }) => {
@@ -140,10 +154,36 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
   const [mostrarSugerencias, setMostrarSugerencias] = useState(true);
   const [guardando, setGuardando] = useState(false);
 
+  // Estado del formulario inline para añadir un nuevo código personalizado de ausencia
+  const [mostrandoNuevoCodigo, setMostrandoNuevoCodigo] = useState(false);
+  const [nuevoCodigo, setNuevoCodigo] = useState('');
+  const [nuevoMotivoNombre, setNuevoMotivoNombre] = useState('');
+  const [nuevaCategoria, setNuevaCategoria] = useState<CategoriaMotivoAusencia>(
+    'Permisos, transporte y novedades'
+  );
+  const [nuevoCuandoUsarlo, setNuevoCuandoUsarlo] = useState('');
+  const [nuevoSoporteDefecto, setNuevoSoporteDefecto] = useState<EstadoSoporte>('Pendiente');
+  const [errorNuevoCodigo, setErrorNuevoCodigo] = useState('');
+  const [guardandoCodigo, setGuardandoCodigo] = useState(false);
+
+  const catalogoCompleto = useMemo(
+    () => combinarCatalogoMotivos(motivosPersonalizados),
+    [motivosPersonalizados]
+  );
+
   useEffect(() => {
     if (!abierto) return;
 
     setGuardando(false);
+    setMostrandoNuevoCodigo(false);
+    setNuevoCodigo('');
+    setNuevoMotivoNombre('');
+    setNuevaCategoria('Permisos, transporte y novedades');
+    setNuevoCuandoUsarlo('');
+    setNuevoSoporteDefecto('Pendiente');
+    setErrorNuevoCodigo('');
+    setGuardandoCodigo(false);
+
     if (relevoEditar) {
       setFecha(relevoEditar.fecha);
       setProgramaId(relevoEditar.programaId);
@@ -155,7 +195,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       setTitularId(relevoEditar.titularId);
       setRelevoId(relevoEditar.relevoId);
       setMotivo(relevoEditar.motivo);
-      const itemEditar = CATALOGO_MOTIVOS_AUSENCIA.find((m) => m.motivo === relevoEditar.motivo);
+      const itemEditar = catalogoCompleto.find((m) => m.motivo === relevoEditar.motivo);
       setCategoriaAbierta(itemEditar?.categoria ?? 'Salud y atención médica');
       setMotivoDesplegado(false);
       setEstadoSoporte(obtenerEstadoSoporte(relevoEditar));
@@ -169,7 +209,12 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
           ? null
           : programas.find((p) => p.id === prellenado.programaId) || programas[0]
         : programas[0];
-      setFecha(prellenado?.fecha || toISODateLocal(new Date()));
+      const fechaInicial = prellenado?.fecha || toISODateLocal(new Date());
+      const diaInicial = parseISODateLocal(fechaInicial).getDay();
+      const titularesIniciales = progObjetivo
+        ? obtenerTitularesProgramaEnDia(progObjetivo, diaInicial)
+        : [];
+      setFecha(fechaInicial);
       setProgramaId(
         prellenado?.programaId === 'custom'
           ? 'custom'
@@ -186,6 +231,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       );
       setTitularId(
         prellenado?.titularId ||
+          titularesIniciales[0] ||
           progObjetivo?.titularDefaultId ||
           (presentadores[0]?.id ?? '')
       );
@@ -194,17 +240,45 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       setMotivo(motivoInicial);
       setCategoriaAbierta('Salud y atención médica');
       setMotivoDesplegado(false);
-      setEstadoSoporte(soportePorDefectoDeMotivo(motivoInicial));
+      setEstadoSoporte(soportePorDefectoDeMotivo(motivoInicial, catalogoCompleto));
       setEstado(prellenado?.relevoId ? 'Cubierto' : 'Pendiente');
       setObservaciones('');
       setErroresSubmit([]);
       setMostrarSugerencias(true);
     }
-  }, [abierto, relevoEditar, prellenado, programas, presentadores]);
+  }, [abierto, relevoEditar, prellenado, programas, presentadores, catalogoCompleto]);
 
   const programaSeleccionado = useMemo(
     () => programas.find((p) => p.id === programaId),
     [programas, programaId]
+  );
+
+  const diaSemanaSeleccionado = useMemo(
+    () => (fecha ? parseISODateLocal(fecha).getDay() : undefined),
+    [fecha]
+  );
+
+  const titularesProgramaDia = useMemo(
+    () =>
+      programaSeleccionado
+        ? obtenerTitularesProgramaEnDia(programaSeleccionado, diaSemanaSeleccionado)
+        : [],
+    [programaSeleccionado, diaSemanaSeleccionado]
+  );
+
+  const companeroParejaId = useMemo(
+    () =>
+      obtenerCompaneroPareja(
+        programaSeleccionado,
+        titularId,
+        diaSemanaSeleccionado
+      ),
+    [programaSeleccionado, titularId, diaSemanaSeleccionado]
+  );
+
+  const companeroParejaObj = useMemo(
+    () => presentadores.find((p) => p.id === companeroParejaId),
+    [presentadores, companeroParejaId]
   );
 
   const programaNombreFinal =
@@ -212,15 +286,32 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       ? programaNombreManual.trim()
       : programaSeleccionado?.nombre || '';
 
+  const handleCambioFecha = (nuevaFecha: string) => {
+    setFecha(nuevaFecha);
+    if (!relevoEditar && programaSeleccionado && nuevaFecha) {
+      const nuevoDia = parseISODateLocal(nuevaFecha).getDay();
+      const titularesNuevoDia = obtenerTitularesProgramaEnDia(programaSeleccionado, nuevoDia);
+      if (titularesNuevoDia.length > 0 && !titularesNuevoDia.includes(titularId)) {
+        const titularDef = titularesNuevoDia[0];
+        setTitularId(titularDef);
+        if (titularesNuevoDia.includes(relevoId)) {
+          setRelevoId('');
+        }
+      }
+    }
+  };
+
   const handleCambioPrograma = (nuevoProgId: string) => {
     setProgramaId(nuevoProgId);
     const prog = programas.find((p) => p.id === nuevoProgId);
     if (prog) {
       setHoraInicio(prog.horaInicio);
       setHoraFin(prog.horaFin);
-      if (prog.titularDefaultId) {
-        setTitularId(prog.titularDefaultId);
-        if (relevoId === prog.titularDefaultId) {
+      const titularesDia = obtenerTitularesProgramaEnDia(prog, diaSemanaSeleccionado);
+      const titularDef = titularesDia[0] || prog.titularDefaultId;
+      if (titularDef) {
+        setTitularId(titularDef);
+        if (titularesDia.includes(relevoId) || relevoId === titularDef) {
           setRelevoId('');
         }
       }
@@ -269,6 +360,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       horaInicio,
       horaFin,
       titularId,
+      companeroParejaId: companeroParejaId || undefined,
       excluirRelevoId: relevoEditar?.id,
       evitarPresentadorId: relevoId || undefined,
     }).slice(0, 6);
@@ -280,6 +372,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     horaInicio,
     horaFin,
     titularId,
+    companeroParejaId,
     relevoEditar?.id,
     relevoId,
   ]);
@@ -292,7 +385,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     return (
       programas.find(
         (prog) =>
-          prog.titularDefaultId === relevoId &&
+          obtenerTitularesProgramaEnDia(prog, dayOfWeek).includes(relevoId) &&
           programaEmiteEnDia(prog.dias, dayOfWeek) &&
           seCruzanHorarios(horaInicio, horaFin, prog.horaInicio, prog.horaFin)
       ) || null
@@ -316,12 +409,18 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     setErroresSubmit([]);
   };
 
-  const motivoActualInfo = useMemo(
-    () =>
-      CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === motivo) ||
-      CATALOGO_MOTIVOS_AUSENCIA[0],
-    [motivo]
-  );
+  const motivoActualInfo = useMemo(() => {
+    const encontrado = catalogoCompleto.find((item) => item.motivo === motivo);
+    if (encontrado) return encontrado;
+    return {
+      codigo: relevoEditar?.motivoCodigo || 'PERS',
+      motivo,
+      categoria: 'Permisos, transporte y novedades' as CategoriaMotivoAusencia,
+      cuandoUsarlo: 'Código personalizado agregado por la coordinación.',
+      soportePorDefecto: 'Pendiente' as EstadoSoporte,
+      esPersonalizado: true,
+    };
+  }, [catalogoCompleto, motivo, relevoEditar?.motivoCodigo]);
 
   const iconoCategoria = (categoria: CategoriaMotivoAusencia) => {
     switch (categoria) {
@@ -339,14 +438,73 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
   /** Al seleccionar un motivo dentro de una categoría, actualiza soporte sugerido y cierra el desplegable */
   const handleSeleccionarMotivo = (nuevoMotivo: MotivoRelevo) => {
     setMotivo(nuevoMotivo);
-    const info = CATALOGO_MOTIVOS_AUSENCIA.find((item) => item.motivo === nuevoMotivo);
+    const info = catalogoCompleto.find((item) => item.motivo === nuevoMotivo);
     if (info) {
       setCategoriaAbierta(info.categoria);
     }
     if (!relevoEditar) {
-      setEstadoSoporte(soportePorDefectoDeMotivo(nuevoMotivo));
+      setEstadoSoporte(soportePorDefectoDeMotivo(nuevoMotivo, catalogoCompleto));
     }
     setMotivoDesplegado(false);
+  };
+
+  /** Guarda un nuevo código personalizado creado por la coordinadora */
+  const handleGuardarNuevoCodigo = async () => {
+    const codigoLimpio = nuevoCodigo.trim().toUpperCase();
+    const motivoLimpio = nuevoMotivoNombre.trim();
+    const cuandoLimpio = nuevoCuandoUsarlo.trim();
+
+    if (codigoLimpio.length < 2 || codigoLimpio.length > 16) {
+      setErrorNuevoCodigo('El código debe tener entre 2 y 16 caracteres (ej. CAP-E).');
+      return;
+    }
+    if (motivoLimpio.length < 2 || motivoLimpio.length > 80) {
+      setErrorNuevoCodigo('El nombre del motivo debe tener entre 2 y 80 caracteres.');
+      return;
+    }
+    if (!cuandoLimpio) {
+      setErrorNuevoCodigo('Describe brevemente cuándo usar este código.');
+      return;
+    }
+    if (
+      catalogoCompleto.some(
+        (item) => item.codigo.trim().toUpperCase() === codigoLimpio
+      )
+    ) {
+      setErrorNuevoCodigo(`Ya existe un motivo con el código "${codigoLimpio}".`);
+      return;
+    }
+    if (
+      catalogoCompleto.some(
+        (item) => item.motivo.trim().toLowerCase() === motivoLimpio.toLowerCase()
+      )
+    ) {
+      setErrorNuevoCodigo(`Ya existe un motivo llamado "${motivoLimpio}".`);
+      return;
+    }
+
+    if (!onCrearMotivoPersonalizado) return;
+    setErrorNuevoCodigo('');
+    setGuardandoCodigo(true);
+    try {
+      await onCrearMotivoPersonalizado({
+        codigo: codigoLimpio,
+        motivo: motivoLimpio,
+        categoria: nuevaCategoria,
+        cuandoUsarlo: cuandoLimpio.slice(0, 240),
+        soportePorDefecto: nuevoSoporteDefecto,
+      });
+      setMotivo(motivoLimpio);
+      setCategoriaAbierta(nuevaCategoria);
+      setEstadoSoporte(nuevoSoporteDefecto);
+      setMostrandoNuevoCodigo(false);
+      setMotivoDesplegado(false);
+      setNuevoCodigo('');
+      setNuevoMotivoNombre('');
+      setNuevoCuandoUsarlo('');
+    } finally {
+      setGuardandoCodigo(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -358,6 +516,11 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
 
     const titularObj = presentadores.find((p) => p.id === titularId);
     const relevoObj = presentadores.find((p) => p.id === relevoId);
+    const codigoElegido = obtenerCodigoMotivo(
+      motivo,
+      catalogoCompleto,
+      relevoEditar?.motivoCodigo
+    );
 
     setGuardando(true);
     try {
@@ -373,6 +536,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
           relevoId: estado === 'Cubierto' ? relevoId : '',
           relevoNombre: estado === 'Cubierto' ? relevoObj?.nombre || '' : '',
           motivo,
+          motivoCodigo: codigoElegido,
           estadoSoporte,
           tipoRemuneracion: soporteATipoRemuneracion(estadoSoporte),
           estado,
@@ -454,7 +618,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                   type="date"
                   required
                   value={fecha}
-                  onChange={(e) => setFecha(e.target.value)}
+                  onChange={(e) => handleCambioFecha(e.target.value)}
                   className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
                 />
                 <p className="mt-1 text-xs text-slate-500">
@@ -541,7 +705,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
               </div>
 
               <p className="text-[11px] text-slate-500">
-                Horario tradicional: lunes a viernes de 7:00 a. m. a 5:00 p. m. y sábados de 7:00 a. m. a 12:00 m.
+                Horario tradicional: lunes a viernes de 7:00 a. m. a 5:00 p. m. y sábados de 7:00 a. m. a 12:00 p. m.
               </p>
 
               {!validacionTradicional.valido && validacionTradicional.mensaje && (
@@ -555,10 +719,54 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
 
           {/* Bloque 4-5: Titular y Relevo */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm">
-            <div>
+            <div className="space-y-3">
               <label htmlFor="campo-titular" className="block text-xs font-semibold text-slate-700">
                 4. Presentador titular (quien falta) <span className="text-orange-600">*</span>
               </label>
+
+              {titularesProgramaDia.length >= 2 && (
+                <div className="rounded-lg border border-orange-200 bg-orange-50/60 p-3 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-orange-800">
+                    Programa en pareja · ¿Quién de los dos falta hoy?
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {titularesProgramaDia.map((idSocio) => {
+                      const socio = presentadores.find((p) => p.id === idSocio);
+                      const otroId = titularesProgramaDia.find((id) => id !== idSocio);
+                      const otro = presentadores.find((p) => p.id === otroId);
+                      const seleccionado = titularId === idSocio;
+                      if (!socio) return null;
+                      return (
+                        <button
+                          key={idSocio}
+                          type="button"
+                          onClick={() => {
+                            setTitularId(idSocio);
+                            if (relevoId === idSocio || (otroId && relevoId === otroId)) {
+                              setRelevoId('');
+                            }
+                          }}
+                          className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                            seleccionado
+                              ? 'border-orange-600 bg-white text-slate-900 ring-1 ring-orange-600/30'
+                              : 'border-orange-200/80 bg-white/70 text-slate-700 hover:bg-white'
+                          }`}
+                        >
+                          <span className="block text-xs font-bold">
+                            Falta {socio.nombre}
+                          </span>
+                          {otro && (
+                            <span className="block text-[11px] text-slate-500">
+                              Se busca pareja para {otro.nombre}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <select
                 id="campo-titular"
                 required
@@ -570,7 +778,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                     setRelevoId('');
                   }
                 }}
-                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
+                className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20"
               >
                 <option value="">Selecciona al titular...</option>
                 {presentadores.map((p) => (
@@ -597,6 +805,14 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                 </button>
               </div>
 
+              {companeroParejaObj && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                  <strong>Modo pareja al aire:</strong> se busca reemplazo para hacer pareja con{' '}
+                  <strong>{companeroParejaObj.nombre}</strong> (por eso{' '}
+                  {companeroParejaObj.nombre} no aparece como opción de reemplazo).
+                </div>
+              )}
+
               <select
                 id="campo-relevo"
                 value={relevoId}
@@ -615,7 +831,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                     : 'Sin asignar todavía...'}
                 </option>
                 {presentadores
-                  .filter((p) => p.activo && p.id !== titularId)
+                  .filter((p) => p.activo && p.id !== titularId && p.id !== companeroParejaId)
                   .map((p) => {
                     const usados = contarRelevosEnSemana(
                       relevosExistentes,
@@ -753,16 +969,177 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
             </div>
           </div>
 
-          {/* Bloque 6: Motivo de ausencia desplegable dividido por categorías + Soporte (Sí / No / Pendiente) */}
+          {/* Bloque 6: Motivo de ausencia desplegable dividido por categorías + Códigos personalizados + Soporte */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                6. Motivo de ausencia <span className="text-orange-600">*</span>
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Despliega el selector para ver las categorías (Salud, Operación, Licencias o Permisos) y elegir el código oficial.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  6. Motivo de ausencia <span className="text-orange-600">*</span>
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Despliega el selector para ver las categorías o añade un nuevo código personalizado si la coordinación lo requiere.
+                </p>
+              </div>
+              {onCrearMotivoPersonalizado && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMostrandoNuevoCodigo((prev) => !prev);
+                    setErrorNuevoCodigo('');
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-800 transition-colors hover:bg-orange-100 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {mostrandoNuevoCodigo ? 'Cerrar nuevo código' : 'Añadir nuevo código'}
+                </button>
+              )}
             </div>
+
+            {/* Subformulario para que la coordinadora añada nuevos códigos de ausencia */}
+            {mostrandoNuevoCodigo && (
+              <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">
+                      Crear nuevo código de ausencia en cabina
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      Se guardará en tu nube para usarlo hoy y en futuros relevos.
+                    </p>
+                  </div>
+                </div>
+
+                {errorNuevoCodigo && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {errorNuevoCodigo}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label
+                      htmlFor="nuevo-motivo-codigo"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Código <span className="text-orange-600">*</span>
+                    </label>
+                    <input
+                      id="nuevo-motivo-codigo"
+                      type="text"
+                      maxLength={16}
+                      value={nuevoCodigo}
+                      onChange={(e) => setNuevoCodigo(e.target.value.toUpperCase())}
+                      placeholder="Ej. CAP-E"
+                      className="mt-1 w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono-num text-xs uppercase text-slate-900 focus:border-orange-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="nuevo-motivo-nombre"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Motivo en bitácora <span className="text-orange-600">*</span>
+                    </label>
+                    <input
+                      id="nuevo-motivo-nombre"
+                      type="text"
+                      maxLength={80}
+                      value={nuevoMotivoNombre}
+                      onChange={(e) => setNuevoMotivoNombre(e.target.value)}
+                      placeholder="Ej. Capacitación o taller externo"
+                      className="mt-1 w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-orange-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="nuevo-motivo-categoria"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Categoría donde aparecerá
+                    </label>
+                    <select
+                      id="nuevo-motivo-categoria"
+                      value={nuevaCategoria}
+                      onChange={(e) =>
+                        setNuevaCategoria(e.target.value as CategoriaMotivoAusencia)
+                      }
+                      className="mt-1 w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-orange-600 focus:outline-none"
+                    >
+                      {CATEGORIAS_MOTIVOS_AUSENCIA.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.id}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="nuevo-motivo-soporte"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Soporte / pago sugerido por defecto
+                    </label>
+                    <select
+                      id="nuevo-motivo-soporte"
+                      value={nuevoSoporteDefecto}
+                      onChange={(e) =>
+                        setNuevoSoporteDefecto(e.target.value as EstadoSoporte)
+                      }
+                      className="mt-1 w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-orange-600 focus:outline-none"
+                    >
+                      <option value="Si">Sí tiene soporte (Sí se paga)</option>
+                      <option value="Pendiente">Pendiente (Por verificar)</option>
+                      <option value="No">Sin soporte (No se paga)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="nuevo-motivo-cuando"
+                    className="block text-[11px] font-semibold text-slate-700"
+                  >
+                    Cuándo usarlo <span className="text-orange-600">*</span>
+                  </label>
+                  <input
+                    id="nuevo-motivo-cuando"
+                    type="text"
+                    maxLength={240}
+                    value={nuevoCuandoUsarlo}
+                    onChange={(e) => setNuevoCuandoUsarlo(e.target.value)}
+                    placeholder="Ej. Cuando el presentador asiste a formación, foro o actividad aprobada por dirección."
+                    className="mt-1 w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-orange-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMostrandoNuevoCodigo(false);
+                      setErrorNuevoCodigo('');
+                    }}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={guardandoCodigo}
+                    onClick={handleGuardarNuevoCodigo}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#F04E2A] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#d93e1b] disabled:opacity-60"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {guardandoCodigo ? 'Guardando código...' : 'Guardar y seleccionar código'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Desplegable principal: muestra el motivo elegido y abre las categorías al hacer clic */}
             <div className="rounded-xl border border-slate-300 bg-white overflow-hidden">
@@ -775,7 +1152,11 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-block rounded bg-orange-600 px-2 py-0.5 font-mono-num text-[11px] font-bold text-white">
-                      {obtenerCodigoMotivo(motivo)}
+                      {obtenerCodigoMotivo(
+                        motivo,
+                        catalogoCompleto,
+                        relevoEditar?.motivoCodigo
+                      )}
                     </span>
                     <span className="text-sm font-bold text-slate-900">{motivo}</span>
                     <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
@@ -801,7 +1182,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
               {motivoDesplegado && (
                 <div className="border-t border-slate-200 bg-slate-50/70 p-3 space-y-2">
                   {CATEGORIAS_MOTIVOS_AUSENCIA.map((cat) => {
-                    const itemsCategoria = CATALOGO_MOTIVOS_AUSENCIA.filter(
+                    const itemsCategoria = catalogoCompleto.filter(
                       (item) => item.categoria === cat.id
                     );
                     const abierta = categoriaAbierta === cat.id;
@@ -841,7 +1222,12 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                                 </span>
                                 {contieneSeleccionado && !abierta && (
                                   <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold text-orange-800">
-                                    Actual: {obtenerCodigoMotivo(motivo)}
+                                    Actual:{' '}
+                                    {obtenerCodigoMotivo(
+                                      motivo,
+                                      catalogoCompleto,
+                                      relevoEditar?.motivoCodigo
+                                    )}
                                   </span>
                                 )}
                               </div>
@@ -878,7 +1264,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                                   const seleccionado = motivo === item.motivo;
                                   return (
                                     <tr
-                                      key={item.codigo}
+                                      key={item.id || item.codigo}
                                       onClick={() => handleSeleccionarMotivo(item.motivo)}
                                       className={`cursor-pointer transition-colors ${
                                         seleccionado
@@ -898,15 +1284,38 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                                         </span>
                                       </td>
                                       <td className="px-3 py-2.5 align-top font-semibold text-slate-900">
-                                        <span className="inline-flex items-center gap-1.5">
-                                          {item.motivo}
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span>{item.motivo}</span>
+                                          {item.esPersonalizado && (
+                                            <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                              Personalizado
+                                            </span>
+                                          )}
                                           {seleccionado && (
                                             <Check className="h-3.5 w-3.5 text-orange-600 shrink-0" />
                                           )}
-                                        </span>
+                                        </div>
                                       </td>
                                       <td className="px-3 py-2.5 align-top text-slate-600 leading-relaxed">
-                                        {item.cuandoUsarlo}
+                                        <div className="flex items-start justify-between gap-2">
+                                          <span>{item.cuandoUsarlo}</span>
+                                          {item.esPersonalizado &&
+                                            item.id &&
+                                            onEliminarMotivoPersonalizado && (
+                                              <button
+                                                type="button"
+                                                title="Eliminar código personalizado"
+                                                aria-label={`Eliminar código ${item.codigo}`}
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  void onEliminarMotivoPersonalizado(item.id!);
+                                                }}
+                                                className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 shrink-0"
+                                              >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                              </button>
+                                            )}
+                                        </div>
                                       </td>
                                     </tr>
                                   );
@@ -918,6 +1327,20 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                       </div>
                     );
                   })}
+
+                  {onCrearMotivoPersonalizado && !mostrandoNuevoCodigo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMostrandoNuevoCodigo(true);
+                        setErrorNuevoCodigo('');
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-orange-300 bg-white px-3 py-2 text-xs font-semibold text-orange-700 transition-colors hover:bg-orange-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      ¿No encuentras el motivo? Añadir nuevo código personalizado
+                    </button>
+                  )}
                 </div>
               )}
             </div>

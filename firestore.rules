@@ -120,6 +120,9 @@ service cloud.firestore {
           'horaFin',
           'dias',
           'titularDefaultId',
+          'titularSecundarioId',
+          'titularAlternoId',
+          'titularAlternoSecundarioId',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -133,6 +136,9 @@ service cloud.firestore {
         data.horaFin.matches('^([01]\\d|2[0-3]):[0-5]\\d$') &&
         data.dias is string && data.dias.size() >= 1 && data.dias.size() <= 120 &&
         data.titularDefaultId is string && data.titularDefaultId.size() <= 128 &&
+        (!('titularSecundarioId' in data) || (data.titularSecundarioId is string && data.titularSecundarioId.size() <= 128)) &&
+        (!('titularAlternoId' in data) || (data.titularAlternoId is string && data.titularAlternoId.size() <= 128)) &&
+        (!('titularAlternoSecundarioId' in data) || (data.titularAlternoSecundarioId is string && data.titularAlternoSecundarioId.size() <= 128)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -170,6 +176,7 @@ service cloud.firestore {
           'relevoId',
           'relevoNombre',
           'motivo',
+          'motivoCodigo',
           'estadoSoporte',
           'tipoRemuneracion',
           'estado',
@@ -197,33 +204,8 @@ service cloud.firestore {
         data.titularNombre is string && data.titularNombre.size() >= 1 && data.titularNombre.size() <= 120 &&
         data.relevoId is string && data.relevoId.size() <= 128 &&
         data.relevoNombre is string && data.relevoNombre.size() <= 120 &&
-        data.motivo is string && data.motivo.size() <= 60 &&
-        data.motivo in [
-          'Afección vocal / Disfonía',
-          'Incapacidad médica general',
-          'Cita médica / Terapia vocal',
-          'Transmisión remota / Evento',
-          'Turno pregrabado autorizado',
-          'Calamidad doméstica',
-          'Licencia de luto',
-          'Licencia maternidad / paternidad',
-          'Permiso personal autorizado',
-          'Falla de transporte / Orden público',
-          'Ausencia no justificada',
-          'Vacaciones / Descanso compensatorio',
-          'Enfermedad',
-          'Cita médica',
-          'Calamidad',
-          'Licencia o luto',
-          'Comisión de emisora',
-          'Capacitación / Evento',
-          'Diligencia personal',
-          'Estudio / Académico',
-          'Viaje / Asunto familiar',
-          'Vacaciones / Descanso',
-          'Otro',
-          'Permiso'
-        ] &&
+        data.motivo is string && data.motivo.size() >= 2 && data.motivo.size() <= 80 &&
+        (!('motivoCodigo' in data) || (data.motivoCodigo is string && data.motivoCodigo.size() <= 20)) &&
         (!('estadoSoporte' in data) || (data.estadoSoporte is string && data.estadoSoporte.size() <= 20 && data.estadoSoporte in ['Si', 'No', 'Pendiente'])) &&
         data.tipoRemuneracion is string && data.tipoRemuneracion.size() <= 20 &&
         data.tipoRemuneracion in ['Remunerado', 'No remunerado', 'Pendiente'] &&
@@ -236,6 +218,46 @@ service cloud.firestore {
         (!('actualizadoEn' in data) || (data.actualizadoEn is string && data.actualizadoEn.size() <= 64)) &&
         data.historial is list && data.historial.size() <= 50 &&
         (data.historial.size() == 0 || data.historial[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMotivoPersonalizado(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'codigo',
+          'motivo',
+          'categoria',
+          'cuandoUsarlo',
+          'soportePorDefecto',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'codigo',
+          'motivo',
+          'categoria',
+          'cuandoUsarlo',
+          'soportePorDefecto',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.codigo is string && data.codigo.size() >= 2 && data.codigo.size() <= 16 &&
+        data.motivo is string && data.motivo.size() >= 2 && data.motivo.size() <= 80 &&
+        data.categoria is string && data.categoria.size() <= 60 &&
+        data.categoria in [
+          'Salud y atención médica',
+          'Operación y programación',
+          'Licencias y calamidad',
+          'Permisos, transporte y novedades'
+        ] &&
+        data.cuandoUsarlo is string && data.cuandoUsarlo.size() >= 1 && data.cuandoUsarlo.size() <= 240 &&
+        data.soportePorDefecto is string && data.soportePorDefecto.size() <= 20 &&
+        data.soportePorDefecto in ['Si', 'No', 'Pendiente'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -322,6 +344,9 @@ service cloud.firestore {
             'horaFin',
             'dias',
             'titularDefaultId',
+            'titularSecundarioId',
+            'titularAlternoId',
+            'titularAlternoSecundarioId',
             'updatedAt'
           ]);
         allow delete: if isValidId(userId) &&
@@ -362,6 +387,7 @@ service cloud.firestore {
               'relevoId',
               'relevoNombre',
               'motivo',
+              'motivoCodigo',
               'estadoSoporte',
               'tipoRemuneracion',
               'estado',
@@ -391,6 +417,39 @@ service cloud.firestore {
           );
         allow delete: if isValidId(userId) &&
           isValidId(relevoId) &&
+          isOwner(userId) &&
+          parentUserExists(userId);
+      }
+
+      // Subcolección de códigos y motivos de ausencia personalizados
+      match /motivos/{motivoId} {
+        allow get: if isValidId(userId) && isValidId(motivoId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(motivoId) &&
+          isOwner(userId) &&
+          isValidMotivoPersonalizado(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(motivoId) &&
+          isOwner(userId) &&
+          isValidMotivoPersonalizado(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'codigo',
+            'motivo',
+            'categoria',
+            'cuandoUsarlo',
+            'soportePorDefecto',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) &&
+          isValidId(motivoId) &&
           isOwner(userId) &&
           parentUserExists(userId);
       }

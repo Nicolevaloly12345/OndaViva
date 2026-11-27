@@ -13,7 +13,7 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { Presentador, Programa, Relevo } from '../types/bitacora';
+import { MotivoPersonalizado, Presentador, Programa, Relevo } from '../types/bitacora';
 import {
   formatearRangoHorario,
   getNombreDia,
@@ -21,12 +21,17 @@ import {
   timeToMinutes,
   toISODateLocal,
 } from '../utils/dateUtils';
-import { obtenerCodigoMotivo } from '../utils/relevoLogic';
+import {
+  obtenerCodigoMotivo,
+  obtenerCompaneroPareja,
+  obtenerTitularesProgramaEnDia,
+} from '../utils/relevoLogic';
 
 interface MonitorEnVivoProps {
   programas: Programa[];
   presentadores: Presentador[];
   relevos: Relevo[];
+  motivosPersonalizados?: MotivoPersonalizado[];
   onEditarRelevo: (relevo: Relevo) => void;
   onRegistrarParaPrograma: (datos: {
     fecha: string;
@@ -57,6 +62,7 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
   programas,
   presentadores,
   relevos,
+  motivosPersonalizados = [],
   onEditarRelevo,
   onRegistrarParaPrograma,
 }) => {
@@ -99,9 +105,20 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
       ) || null;
 
     const relevoEnVivo = programaEnVivo ? buscarRelevoDePrograma(programaEnVivo) : null;
-    const titularDefaultEnVivo = programaEnVivo
-      ? presentadores.find((p) => p.id === programaEnVivo.titularDefaultId)
-      : undefined;
+    const titularesIdsEnVivo = programaEnVivo
+      ? obtenerTitularesProgramaEnDia(programaEnVivo, diaSemana)
+      : [];
+    const titularesNombresEnVivo = titularesIdsEnVivo
+      .map((id) => presentadores.find((p) => p.id === id)?.nombre)
+      .filter((n): n is string => Boolean(n));
+
+    const companeroParejaId =
+      programaEnVivo && relevoEnVivo
+        ? obtenerCompaneroPareja(programaEnVivo, relevoEnVivo.titularId, diaSemana)
+        : '';
+    const companeroParejaNombre = companeroParejaId
+      ? presentadores.find((p) => p.id === companeroParejaId)?.nombre || ''
+      : '';
 
     let minutosRestantes = 0;
     let porcentajeAvance = 0;
@@ -119,8 +136,9 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
       relojTexto: formatearRelojVivo(ahora),
       programaEnVivo,
       relevoEnVivo,
-      titularDefaultNombre:
-        relevoEnVivo?.titularNombre || titularDefaultEnVivo?.nombre || 'Por confirmar',
+      titularesIdsEnVivo,
+      titularesNombresEnVivo,
+      companeroParejaNombre,
       siguientePrograma,
       minutosRestantes,
       porcentajeAvance,
@@ -133,7 +151,9 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
     relojTexto,
     programaEnVivo,
     relevoEnVivo,
-    titularDefaultNombre,
+    titularesIdsEnVivo,
+    titularesNombresEnVivo,
+    companeroParejaNombre,
     siguientePrograma,
     minutosRestantes,
     porcentajeAvance,
@@ -177,33 +197,66 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
 
                 {/* Quién conduce en este instante */}
                 {relevoEnVivo?.estado === 'Cubierto' ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
+                  <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
                     <UserCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    En micrófono (Relevo): <strong>{relevoEnVivo.relevoNombre}</strong>
+                    {companeroParejaNombre ? (
+                      <>
+                        En micrófono (pareja): <strong>{relevoEnVivo.relevoNombre}</strong> &amp;{' '}
+                        <strong>{companeroParejaNombre}</strong>
+                      </>
+                    ) : (
+                      <>
+                        En micrófono (Relevo): <strong>{relevoEnVivo.relevoNombre}</strong>
+                      </>
+                    )}
                     <span className="text-emerald-300/80 font-normal">
-                      por {relevoEnVivo.titularNombre} · [{obtenerCodigoMotivo(relevoEnVivo.motivo)}]
+                      (cubre a {relevoEnVivo.titularNombre} · [
+                      {obtenerCodigoMotivo(
+                        relevoEnVivo.motivo,
+                        motivosPersonalizados,
+                        relevoEnVivo.motivoCodigo
+                      )}
+                      ])
                     </span>
                   </span>
                 ) : relevoEnVivo?.estado === 'Pendiente' ? (
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
                     <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                    Titular ausente ({relevoEnVivo.titularNombre}) · Relevo pendiente
+                    {companeroParejaNombre
+                      ? `Falta ${relevoEnVivo.titularNombre} · Busca pareja para ${companeroParejaNombre}`
+                      : `Titular ausente (${relevoEnVivo.titularNombre}) · Relevo pendiente`}
                   </span>
                 ) : relevoEnVivo?.estado === 'Sin cubrir' ? (
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-xs font-semibold text-red-200">
                     <AlertTriangle className="h-3.5 w-3.5 text-red-400 shrink-0" />
-                    Franja sin cubrir ({relevoEnVivo.titularNombre})
+                    {companeroParejaNombre
+                      ? `Sin cubrir pareja de ${companeroParejaNombre} (faltó ${relevoEnVivo.titularNombre})`
+                      : `Franja sin cubrir (${relevoEnVivo.titularNombre})`}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-xs text-slate-200">
                     <Mic2 className="h-3.5 w-3.5 text-[#F04E2A] shrink-0" />
-                    Conduce titular: <strong className="text-white">{titularDefaultNombre}</strong>
+                    {titularesNombresEnVivo.length >= 2 ? (
+                      <>
+                        Conducen en pareja:{' '}
+                        <strong className="text-white">
+                          {titularesNombresEnVivo.join(' y ')}
+                        </strong>
+                      </>
+                    ) : (
+                      <>
+                        Conduce titular:{' '}
+                        <strong className="text-white">
+                          {titularesNombresEnVivo[0] || 'Por confirmar'}
+                        </strong>
+                      </>
+                    )}
                   </span>
                 )}
               </div>
             ) : (
               <p className="text-xs text-slate-400">
-                Fuera de emisión tradicional (Lun–Vie 7:00 a. m.–5:00 p. m. · Sáb 7:00 a. m.–12:00 m.).
+                Fuera de emisión tradicional (Lun–Vie 7:00 a. m.–5:00 p. m. · Sáb 7:00 a. m.–12:00 p. m.).
               </p>
             )}
           </div>
@@ -248,7 +301,7 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
                       programaId: programaEnVivo.id,
                       horaInicio: programaEnVivo.horaInicio,
                       horaFin: programaEnVivo.horaFin,
-                      titularId: programaEnVivo.titularDefaultId,
+                      titularId: titularesIdsEnVivo[0] || programaEnVivo.titularDefaultId,
                     });
                   }
                 }}

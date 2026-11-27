@@ -80,7 +80,7 @@ export function generarParteWhatsApp(params: {
     if (pendientes.length > 0 || sinCubrir.length > 0) {
       lineas.push('', '*ATENCIÓN PRIORITARIA (Pendientes / Sin cubrir):*');
       for (const r of [...pendientes, ...sinCubrir]) {
-        const codigo = obtenerCodigoMotivo(r.motivo);
+        const codigo = obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo);
         lineas.push(
           `• [${r.estado.toUpperCase()}] ${formatearFechaCorta(r.fecha)} · ${r.programaNombre} (${formatearRangoHorario(r.horaInicio, r.horaFin)}) — Falta: ${r.titularNombre} · [${codigo}] ${r.motivo}`
         );
@@ -90,7 +90,7 @@ export function generarParteWhatsApp(params: {
     if (cubiertos.length > 0) {
       lineas.push('', '*RELEVOS CUBIERTOS:*');
       for (const r of cubiertos) {
-        const codigo = obtenerCodigoMotivo(r.motivo);
+        const codigo = obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo);
         const soporteTxt = etiquetaSoportePago(obtenerEstadoSoporte(r));
         lineas.push(
           `• ${formatearFechaCorta(r.fecha)} · ${r.programaNombre} (${formatearRangoHorario(r.horaInicio, r.horaFin)}): ${r.relevoNombre || 'Confirmado'} cubre a ${r.titularNombre} · [${codigo}] · ${soporteTxt}`
@@ -105,7 +105,7 @@ export function generarParteWhatsApp(params: {
       );
       for (const r of soportesPendientes) {
         lineas.push(
-          `• ${r.titularNombre} — ${r.programaNombre} (${formatearFechaCorta(r.fecha)}) · [${obtenerCodigoMotivo(r.motivo)}]`
+          `• ${r.titularNombre} — ${r.programaNombre} (${formatearFechaCorta(r.fecha)}) · [${obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo)}]`
         );
       }
     }

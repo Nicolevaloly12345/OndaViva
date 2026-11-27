@@ -4,10 +4,12 @@ import {
   getHoyYMananaISO,
   getSemanaRango,
   parseISODateLocal,
+  programaEmiteEnDia,
 } from '../utils/dateUtils';
+import { obtenerTitularesProgramaEnDia } from '../utils/relevoLogic';
 
 /**
- * Catálogo inicial con los 34 presentadores titulares ficticios de Onda Viva
+ * Catálogo inicial con los 34 presentadores titulares de Onda Viva
  * (incluyendo a Laura Gómez y Andrés Pinto mencionados en las bases del reto).
  */
 export const PRESENTADORES_INICIALES: Presentador[] = [
@@ -48,8 +50,10 @@ export const PRESENTADORES_INICIALES: Presentador[] = [
 ];
 
 /**
- * Programas con franja horaria fija dentro del horario tradicional:
- * Lunes a viernes de 7:00 a. m. a 5:00 p. m. y sábados de 7:00 a. m. a 12:00 m.
+ * Parrilla oficial de 12 programas (individuales y en pareja) donde participan
+ * los 34 presentadores titulares (p-01 a p-34), cubriendo el 100 % del horario
+ * tradicional sin espacios en blanco:
+ * Lunes a viernes de 7:00 a. m. a 5:00 p. m. y sábados de 7:00 a. m. a 12:00 p. m.
  */
 export const PROGRAMAS_INICIALES: Programa[] = [
   {
@@ -58,79 +62,117 @@ export const PROGRAMAS_INICIALES: Programa[] = [
     horaInicio: '07:00',
     horaFin: '08:00',
     dias: 'Lunes a viernes',
-    titularDefaultId: 'p-01', // Laura Gómez
+    titularDefaultId: 'p-01',
+    titularSecundarioId: 'p-02',
+    titularAlternoId: 'p-11',
+    titularAlternoSecundarioId: 'p-12',
   },
   {
     id: 'prog-02',
     nombre: 'Campus al Día',
     horaInicio: '08:00',
-    horaFin: '09:30',
+    horaFin: '09:00',
     dias: 'Lunes a viernes',
-    titularDefaultId: 'p-02', // Andrés Pinto
+    titularDefaultId: 'p-03',
+    titularSecundarioId: 'p-14',
+    titularAlternoId: 'p-13',
+    titularAlternoSecundarioId: 'p-24',
   },
   {
     id: 'prog-03',
     nombre: 'Latido Urbano',
-    horaInicio: '09:30',
-    horaFin: '11:00',
-    dias: 'Lunes a sábado',
-    titularDefaultId: 'p-03', // Camila Duarte
+    horaInicio: '09:00',
+    horaFin: '10:00',
+    dias: 'Lunes a viernes',
+    titularDefaultId: 'p-04',
+    titularSecundarioId: 'p-05',
   },
   {
     id: 'prog-04',
     nombre: 'Marcador Juvenil',
-    horaInicio: '11:00',
-    horaFin: '12:00',
-    dias: 'Lunes a sábado',
-    titularDefaultId: 'p-04', // Mateo Salcedo
+    horaInicio: '10:00',
+    horaFin: '11:00',
+    dias: 'Lunes a viernes',
+    titularDefaultId: 'p-06',
+    titularSecundarioId: 'p-16',
+    titularAlternoId: 'p-26',
+    titularAlternoSecundarioId: 'p-30',
   },
   {
     id: 'prog-05',
     nombre: 'Frecuencia Indie',
-    horaInicio: '12:00',
-    horaFin: '13:30',
+    horaInicio: '11:00',
+    horaFin: '12:00',
     dias: 'Lunes a viernes',
-    titularDefaultId: 'p-05', // Valentina Ríos
+    titularDefaultId: 'p-07',
+    titularAlternoId: 'p-15',
   },
   {
     id: 'prog-06',
     nombre: 'Código Abierto',
-    horaInicio: '13:30',
-    horaFin: '14:30',
-    dias: 'Martes y jueves',
-    titularDefaultId: 'p-06', // Santiago Mora
+    horaInicio: '12:00',
+    horaFin: '13:00',
+    dias: 'Lunes a viernes',
+    titularDefaultId: 'p-08',
+    titularSecundarioId: 'p-09',
+    titularAlternoId: 'p-20',
+    titularAlternoSecundarioId: 'p-19',
   },
   {
     id: 'prog-07',
     nombre: 'Tarde en Onda',
-    horaInicio: '14:30',
-    horaFin: '15:30',
+    horaInicio: '13:00',
+    horaFin: '14:00',
     dias: 'Lunes a viernes',
-    titularDefaultId: 'p-07', // Sofía Castro
+    titularDefaultId: 'p-10',
+    titularAlternoId: 'p-31',
   },
   {
     id: 'prog-08',
     nombre: 'Distorsión Clásica',
-    horaInicio: '15:30',
-    horaFin: '16:30',
-    dias: 'Lunes, miércoles y viernes',
-    titularDefaultId: 'p-08', // Julián Vargas
+    horaInicio: '14:00',
+    horaFin: '15:00',
+    dias: 'Lunes a viernes',
+    titularDefaultId: 'p-18',
+    titularSecundarioId: 'p-28',
+    titularAlternoId: 'p-33',
   },
   {
     id: 'prog-09',
     nombre: 'Plano Secuencia',
-    horaInicio: '16:00',
-    horaFin: '17:00',
-    dias: 'Martes y jueves',
-    titularDefaultId: 'p-09', // Mariana León
+    horaInicio: '15:00',
+    horaFin: '16:00',
+    dias: 'Lunes a viernes',
+    titularDefaultId: 'p-21',
+    titularAlternoId: 'p-29',
   },
   {
     id: 'prog-10',
-    nombre: 'Sábado Mix',
+    nombre: 'Crónica y Podcast',
+    horaInicio: '16:00',
+    horaFin: '17:00',
+    dias: 'Lunes a viernes',
+    titularDefaultId: 'p-17',
+    titularSecundarioId: 'p-22',
+    titularAlternoId: 'p-27',
+    titularAlternoSecundarioId: 'p-34',
+  },
+  {
+    id: 'prog-11',
+    nombre: 'Despertar Sabatino',
     horaInicio: '07:00',
-    horaFin: '09:30',
+    horaFin: '09:00',
     dias: 'Sábados',
-    titularDefaultId: 'p-12', // Tomás Navarro
+    titularDefaultId: 'p-23',
+    titularSecundarioId: 'p-25',
+  },
+  {
+    id: 'prog-12',
+    nombre: 'Agenda y Fin de Semana',
+    horaInicio: '09:00',
+    horaFin: '12:00',
+    dias: 'Sábados',
+    titularDefaultId: 'p-32',
   },
 ];
 
@@ -142,10 +184,31 @@ function asegurarDiaHabil(isoDate: string, direccion: 1 | -1 = -1): string {
   return isoDate;
 }
 
+function buscarProgramaDelDia(isoDate: string, horaObjetivo: string): {
+  programa: Programa;
+  titularId: string;
+  titularNombre: string;
+} {
+  const dow = parseISODateLocal(isoDate).getDay();
+  const progsDia = PROGRAMAS_INICIALES.filter((p) => programaEmiteEnDia(p.dias, dow));
+  const prog =
+    progsDia.find((p) => p.horaInicio === horaObjetivo) ||
+    progsDia[0] ||
+    PROGRAMAS_INICIALES[0];
+  const titularesDia = obtenerTitularesProgramaEnDia(prog, dow);
+  const titularId = titularesDia[0] || prog.titularDefaultId;
+  const titular = PRESENTADORES_INICIALES.find((p) => p.id === titularId);
+  return {
+    programa: prog,
+    titularId,
+    titularNombre: titular?.nombre || 'Presentador titular',
+  };
+}
+
 /**
  * Genera datos de ejemplo realistas relativos a la fecha actual dentro del horario tradicional
- * (Lunes a viernes 7:00 a. m. - 5:00 p. m., Sábados 7:00 a. m. - 12:00 m.)
- * usando el catálogo codificado de motivos de ausencia y estado de soporte (Sí / No / Pendiente).
+ * (Lunes a viernes 7:00 a. m. - 5:00 p. m., Sábados 7:00 a. m. - 12:00 p. m.)
+ * incluyendo programas en pareja y el catálogo codificado de motivos de ausencia.
  */
 export function generarRelevosEjemplo(): Relevo[] {
   const base = new Date();
@@ -157,42 +220,46 @@ export function generarRelevosEjemplo(): Relevo[] {
   const diaSemana1 = lunes;
   const diaSemana2 = addDaysISO(lunesDate, 1);
   const diaSemana3 = addDaysISO(lunesDate, 2);
+  const diaSemana4 = addDaysISO(lunesDate, 3);
   const sabadoSemanaActual = addDaysISO(lunesDate, 5);
   const sabadoAnterior = addDaysISO(lunesDate, -2);
 
-  const esSabadoHoy = parseISODateLocal(fechaHoyHabil).getDay() === 6;
+  const slotManana = buscarProgramaDelDia(fechaMananaHabil, '09:00');
+  const slotHoy = buscarProgramaDelDia(fechaHoyHabil, '11:00');
 
   return [
     {
       id: 'rel-01',
       fecha: fechaMananaHabil,
-      programaId: 'prog-03',
-      programaNombre: 'Latido Urbano',
-      horaInicio: '09:30',
-      horaFin: '11:00',
-      titularId: 'p-03',
-      titularNombre: 'Camila Duarte',
+      programaId: slotManana.programa.id,
+      programaNombre: slotManana.programa.nombre,
+      horaInicio: slotManana.programa.horaInicio,
+      horaFin: slotManana.programa.horaFin,
+      titularId: slotManana.titularId,
+      titularNombre: slotManana.titularNombre,
       relevoId: '',
       relevoNombre: '',
       motivo: 'Cita médica / Terapia vocal',
+      motivoCodigo: 'CIT-M',
       estadoSoporte: 'Si',
       tipoRemuneracion: 'Remunerado',
       estado: 'Pendiente',
-      observaciones: 'Confirmó cita odontológica con constancia adjunta; se paga normal.',
+      observaciones: 'Confirmó cita odontológica con constancia adjunta; se busca pareja de reemplazo.',
       creadoEn: new Date(base.getTime() - 1000 * 60 * 90).toISOString(),
     },
     {
       id: 'rel-02',
       fecha: fechaHoyHabil,
-      programaId: esSabadoHoy ? 'prog-04' : 'prog-07',
-      programaNombre: esSabadoHoy ? 'Marcador Juvenil' : 'Tarde en Onda',
-      horaInicio: esSabadoHoy ? '11:00' : '14:30',
-      horaFin: esSabadoHoy ? '12:00' : '15:30',
-      titularId: esSabadoHoy ? 'p-04' : 'p-07',
-      titularNombre: esSabadoHoy ? 'Mateo Salcedo' : 'Sofía Castro',
+      programaId: slotHoy.programa.id,
+      programaNombre: slotHoy.programa.nombre,
+      horaInicio: slotHoy.programa.horaInicio,
+      horaFin: slotHoy.programa.horaFin,
+      titularId: slotHoy.titularId,
+      titularNombre: slotHoy.titularNombre,
       relevoId: '',
       relevoNombre: '',
       motivo: 'Afección vocal / Disfonía',
+      motivoCodigo: 'INC-V',
       estadoSoporte: 'Pendiente',
       tipoRemuneracion: 'Pendiente',
       estado: 'Pendiente',
@@ -208,13 +275,15 @@ export function generarRelevosEjemplo(): Relevo[] {
       horaFin: '08:00',
       titularId: 'p-01',
       titularNombre: 'Laura Gómez',
-      relevoId: 'p-02',
-      relevoNombre: 'Andrés Pinto',
+      relevoId: 'p-07',
+      relevoNombre: 'Sofía Castro',
       motivo: 'Incapacidad médica general',
+      motivoCodigo: 'INC-G',
       estadoSoporte: 'Si',
       tipoRemuneracion: 'Remunerado',
       estado: 'Cubierto',
-      observaciones: 'Avisó a las 6:30 a. m. Presentó incapacidad médica; Andrés cubrió la franja.',
+      observaciones:
+        'Programa en pareja con Andrés Pinto: Laura presentó incapacidad y Sofía cubrió para hacer pareja con Andrés.',
       creadoEn: new Date(base.getTime() - 1000 * 60 * 300).toISOString(),
     },
     {
@@ -222,85 +291,92 @@ export function generarRelevosEjemplo(): Relevo[] {
       fecha: diaSemana2,
       programaId: 'prog-05',
       programaNombre: 'Frecuencia Indie',
-      horaInicio: '12:00',
-      horaFin: '13:30',
-      titularId: 'p-05',
-      titularNombre: 'Valentina Ríos',
+      horaInicio: '11:00',
+      horaFin: '12:00',
+      titularId: 'p-15',
+      titularNombre: 'Gabriela Ortiz',
       relevoId: 'p-02',
       relevoNombre: 'Andrés Pinto',
       motivo: 'Permiso personal autorizado',
+      motivoCodigo: 'PER-P',
       estadoSoporte: 'No',
       tipoRemuneracion: 'No remunerado',
       estado: 'Cubierto',
-      observaciones: 'Diligencia personal autorizada sin pago; segundo relevo semanal de Andrés.',
+      observaciones: 'Diligencia personal autorizada sin pago; primer relevo semanal de Andrés.',
       creadoEn: new Date(base.getTime() - 1000 * 60 * 240).toISOString(),
     },
     {
       id: 'rel-05',
       fecha: diaSemana3,
-      programaId: 'prog-08',
-      programaNombre: 'Distorsión Clásica',
-      horaInicio: '15:30',
-      horaFin: '16:30',
+      programaId: 'prog-06',
+      programaNombre: 'Código Abierto',
+      horaInicio: '12:00',
+      horaFin: '13:00',
       titularId: 'p-08',
       titularNombre: 'Julián Vargas',
       relevoId: 'p-02',
       relevoNombre: 'Andrés Pinto',
       motivo: 'Falla de transporte / Orden público',
+      motivoCodigo: 'NOV-T',
       estadoSoporte: 'Pendiente',
       tipoRemuneracion: 'Pendiente',
       estado: 'Cubierto',
-      observaciones: 'Bloqueo vial; tercer relevo semanal de Andrés (pasa a descanso).',
+      observaciones:
+        'Bloqueo vial: Andrés cubrió para hacer pareja con Mariana León (segundo relevo semanal de Andrés).',
       creadoEn: new Date(base.getTime() - 1000 * 60 * 180).toISOString(),
     },
     {
       id: 'rel-06',
-      fecha: asegurarDiaHabil(addDaysISO(lunesDate, 3)),
-      programaId: 'prog-04',
-      programaNombre: 'Marcador Juvenil',
-      horaInicio: '11:00',
-      horaFin: '12:00',
-      titularId: 'p-04',
-      titularNombre: 'Mateo Salcedo',
-      relevoId: 'p-16',
-      relevoNombre: 'Sebastián Rojas',
+      fecha: diaSemana4,
+      programaId: 'prog-07',
+      programaNombre: 'Tarde en Onda',
+      horaInicio: '13:00',
+      horaFin: '14:00',
+      titularId: 'p-31',
+      titularNombre: 'Renata Franco',
+      relevoId: 'p-02',
+      relevoNombre: 'Andrés Pinto',
       motivo: 'Transmisión remota / Evento',
+      motivoCodigo: 'REM-E',
       estadoSoporte: 'Si',
       tipoRemuneracion: 'Remunerado',
       estado: 'Cubierto',
-      observaciones: 'Cobertura deportiva externa para la emisora; pago normal.',
+      observaciones:
+        'Cobertura externa de Renata; tercer relevo semanal de Andrés (pasa a descanso 3/3).',
       creadoEn: new Date(base.getTime() - 86400000).toISOString(),
     },
     {
       id: 'rel-07',
-      fecha: asegurarDiaHabil(addDaysISO(lunesDate, -3)),
-      programaId: 'prog-06',
-      programaNombre: 'Código Abierto',
-      horaInicio: '13:30',
-      horaFin: '14:30',
-      titularId: 'p-06',
-      titularNombre: 'Santiago Mora',
-      relevoId: 'p-26',
-      relevoNombre: 'Simón Delgado',
+      fecha: addDaysISO(lunesDate, -4), // Jueves anterior
+      programaId: 'prog-04',
+      programaNombre: 'Marcador Juvenil',
+      horaInicio: '10:00',
+      horaFin: '11:00',
+      titularId: 'p-26',
+      titularNombre: 'Simón Delgado',
+      relevoId: 'p-16',
+      relevoNombre: 'Sebastián Rojas',
       motivo: 'Turno pregrabado autorizado',
+      motivoCodigo: 'PRG-A',
       estadoSoporte: 'Si',
       tipoRemuneracion: 'Remunerado',
       estado: 'Cubierto',
-      observaciones: 'Dejó entrevista grabada y Simón acompañó la emisión en vivo.',
+      observaciones: 'Simón dejó segmento grabado y Sebastián acompañó en pareja a Diego Ramírez.',
       creadoEn: new Date(base.getTime() - 86400000 * 2).toISOString(),
     },
     {
       id: 'rel-08',
-      fecha: asegurarDiaHabil(addDaysISO(lunesDate, -4)),
+      fecha: addDaysISO(lunesDate, -7), // Lunes anterior
       programaId: 'prog-09',
       programaNombre: 'Plano Secuencia',
-      horaInicio: '16:00',
-      horaFin: '17:00',
-      titularId: 'p-09',
-      titularNombre: 'Mariana León',
+      horaInicio: '15:00',
+      horaFin: '16:00',
+      titularId: 'p-21',
+      titularNombre: 'Valeria Peña',
       relevoId: '',
       relevoNombre: '',
       motivo: 'Calamidad doméstica',
+      motivoCodigo: 'CAL-D',
       estadoSoporte: 'Si',
       tipoRemuneracion: 'Remunerado',
       estado: 'Sin cubrir',
@@ -309,43 +385,45 @@ export function generarRelevosEjemplo(): Relevo[] {
     },
     {
       id: 'rel-09',
-      fecha: asegurarDiaHabil(addDaysISO(lunesDate, -6)),
+      fecha: addDaysISO(lunesDate, -6), // Martes anterior
       programaId: 'prog-02',
       programaNombre: 'Campus al Día',
       horaInicio: '08:00',
-      horaFin: '09:30',
-      titularId: 'p-02',
-      titularNombre: 'Andrés Pinto',
+      horaFin: '09:00',
+      titularId: 'p-24',
+      titularNombre: 'Martín Arias',
       relevoId: 'p-10',
       relevoNombre: 'Daniel Herrera',
       motivo: 'Ausencia no justificada',
+      motivoCodigo: 'AUS-NJ',
       estadoSoporte: 'No',
       tipoRemuneracion: 'No remunerado',
       estado: 'Cubierto',
-      observaciones: 'No reportó novedad antes del aire; sin soporte ni pago.',
+      observaciones: 'No reportó novedad antes del aire; Daniel hizo pareja con Isabella Cruz.',
       creadoEn: new Date(base.getTime() - 86400000 * 5).toISOString(),
     },
     {
       id: 'rel-10',
       fecha: sabadoSemanaActual > hoy ? sabadoAnterior : sabadoSemanaActual,
-      programaId: 'prog-10',
-      programaNombre: 'Sábado Mix',
+      programaId: 'prog-11',
+      programaNombre: 'Despertar Sabatino',
       horaInicio: '07:00',
-      horaFin: '09:30',
-      titularId: 'p-12',
-      titularNombre: 'Tomás Navarro',
+      horaFin: '09:00',
+      titularId: 'p-23',
+      titularNombre: 'Sara Quintero',
       relevoId: 'p-11',
       relevoNombre: 'Lucía Mendoza',
       motivo: 'Vacaciones / Descanso compensatorio',
+      motivoCodigo: 'VAC',
       estadoSoporte: 'Si',
       tipoRemuneracion: 'Remunerado',
       estado: 'Cubierto',
-      observaciones: 'Compensatorio aprobado por turno festivo; Lucía cubrió franja matutina.',
+      observaciones: 'Compensatorio aprobado; Lucía acompañó en pareja a Juliana Mejía.',
       creadoEn: new Date(base.getTime() - 86400000 * 7).toISOString(),
     },
     {
       id: 'rel-11',
-      fecha: asegurarDiaHabil(addDaysISO(lunesDate, -10)),
+      fecha: addDaysISO(lunesDate, -12), // Miércoles antepasado
       programaId: 'prog-01',
       programaNombre: 'Despierta Onda',
       horaInicio: '07:00',
@@ -355,28 +433,30 @@ export function generarRelevosEjemplo(): Relevo[] {
       relevoId: 'p-11',
       relevoNombre: 'Lucía Mendoza',
       motivo: 'Cita médica / Terapia vocal',
+      motivoCodigo: 'CIT-M',
       estadoSoporte: 'Si',
       tipoRemuneracion: 'Remunerado',
       estado: 'Cubierto',
-      observaciones: 'Terapia de fonoaudiología con constancia médica.',
+      observaciones: 'Terapia de fonoaudiología con constancia médica; Lucía hizo pareja con Andrés.',
       creadoEn: new Date(base.getTime() - 86400000 * 10).toISOString(),
     },
     {
       id: 'rel-12',
-      fecha: asegurarDiaHabil(addDaysISO(lunesDate, -13)),
+      fecha: addDaysISO(lunesDate, -14), // Lunes antepasado
       programaId: 'prog-03',
       programaNombre: 'Latido Urbano',
-      horaInicio: '09:30',
-      horaFin: '11:00',
-      titularId: 'p-03',
-      titularNombre: 'Camila Duarte',
+      horaInicio: '09:00',
+      horaFin: '10:00',
+      titularId: 'p-04',
+      titularNombre: 'Mateo Salcedo',
       relevoId: 'p-22',
       relevoNombre: 'Samuel Acosta',
       motivo: 'Licencia de luto',
+      motivoCodigo: 'LIC-L',
       estadoSoporte: 'Si',
       tipoRemuneracion: 'Remunerado',
       estado: 'Cubierto',
-      observaciones: 'Licencia legal con soporte; Samuel cubrió segmento completo.',
+      observaciones: 'Licencia legal con soporte; Samuel acompañó en pareja a Valentina Ríos.',
       creadoEn: new Date(base.getTime() - 86400000 * 13).toISOString(),
     },
   ];

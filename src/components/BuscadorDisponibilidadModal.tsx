@@ -13,11 +13,16 @@ import { Presentador, Programa, Relevo } from '../types/bitacora';
 import {
   formatearRangoHorario,
   getSemanaRango,
+  parseISODateLocal,
   timeToMinutes,
   toISODateLocal,
   validarHorarioTradicional,
 } from '../utils/dateUtils';
-import { evaluarDisponibilidadTurno } from '../utils/relevoLogic';
+import {
+  evaluarDisponibilidadTurno,
+  obtenerCompaneroPareja,
+  obtenerTitularesProgramaEnDia,
+} from '../utils/relevoLogic';
 
 export interface PrellenadoTurno {
   fecha: string;
@@ -53,13 +58,60 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
   const [filtroNombre, setFiltroNombre] = useState('');
   const [verNoDisponibles, setVerNoDisponibles] = useState(false);
 
+  const diaSemana = useMemo(
+    () => (fecha ? parseISODateLocal(fecha).getDay() : undefined),
+    [fecha]
+  );
+
+  const progSeleccionado = useMemo(
+    () => programas.find((p) => p.id === programaId),
+    [programas, programaId]
+  );
+
+  const titularesDia = useMemo(
+    () =>
+      progSeleccionado
+        ? obtenerTitularesProgramaEnDia(progSeleccionado, diaSemana)
+        : [],
+    [progSeleccionado, diaSemana]
+  );
+
+  const titularEfectivoId = useMemo(() => {
+    if (titularesDia.length === 0) return titularId;
+    return titularesDia.includes(titularId) ? titularId : titularesDia[0];
+  }, [titularesDia, titularId]);
+
+  const companeroParejaId = useMemo(
+    () =>
+      obtenerCompaneroPareja(
+        progSeleccionado,
+        titularEfectivoId,
+        diaSemana
+      ),
+    [progSeleccionado, titularEfectivoId, diaSemana]
+  );
+
+  const handleCambioFecha = (nuevaFecha: string) => {
+    setFecha(nuevaFecha);
+    if (progSeleccionado && nuevaFecha) {
+      const nuevoDia = parseISODateLocal(nuevaFecha).getDay();
+      const titularesNuevoDia = obtenerTitularesProgramaEnDia(progSeleccionado, nuevoDia);
+      if (titularesNuevoDia.length > 0 && !titularesNuevoDia.includes(titularId)) {
+        setTitularId(titularesNuevoDia[0]);
+      }
+    }
+  };
+
   const handleCambioPrograma = (nuevoId: string) => {
     setProgramaId(nuevoId);
     const prog = programas.find((p) => p.id === nuevoId);
     if (prog) {
       setHoraInicio(prog.horaInicio);
       setHoraFin(prog.horaFin);
-      setTitularId(prog.titularDefaultId || '');
+      const titulares = obtenerTitularesProgramaEnDia(prog, diaSemana);
+      setTitularId(titulares[0] || prog.titularDefaultId || '');
+    } else {
+      setTitularId('');
     }
   };
 
@@ -77,9 +129,20 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
       fecha,
       horaInicio,
       horaFin,
-      titularId,
+      titularId: titularEfectivoId,
+      companeroParejaId: companeroParejaId || undefined,
     });
-  }, [horarioValido, presentadores, programas, relevos, fecha, horaInicio, horaFin, titularId]);
+  }, [
+    horarioValido,
+    presentadores,
+    programas,
+    relevos,
+    fecha,
+    horaInicio,
+    horaFin,
+    titularEfectivoId,
+    companeroParejaId,
+  ]);
 
   const disponiblesFiltrados = useMemo(() => {
     const q = filtroNombre.trim().toLowerCase();
@@ -145,7 +208,7 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
                 id="disp-fecha"
                 type="date"
                 value={fecha}
-                onChange={(e) => setFecha(e.target.value)}
+                onChange={(e) => handleCambioFecha(e.target.value)}
                 className="mt-1 w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#F04E2A] focus:outline-none"
               />
             </div>
@@ -208,6 +271,38 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
               />
             </div>
           </div>
+
+          {titularesDia.length >= 2 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-2 text-xs">
+              <span className="font-bold text-orange-900">
+                Programa en pareja · ¿Quién falta?
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {titularesDia.map((idSocio) => {
+                  const socio = presentadores.find((p) => p.id === idSocio);
+                  const otroId = titularesDia.find((id) => id !== idSocio);
+                  const otro = presentadores.find((p) => p.id === otroId);
+                  if (!socio) return null;
+                  const activo = titularEfectivoId === idSocio;
+                  return (
+                    <button
+                      key={idSocio}
+                      type="button"
+                      onClick={() => setTitularId(idSocio)}
+                      className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        activo
+                          ? 'border-orange-600 bg-white text-slate-900 shadow-sm'
+                          : 'border-orange-200 bg-white/60 text-slate-700 hover:bg-white'
+                      }`}
+                    >
+                      Falta {socio.nombre}
+                      {otro ? ` (pareja para ${otro.nombre})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {!validacionTradicional.valido && validacionTradicional.mensaje && (
             <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-start gap-2">
@@ -303,7 +398,7 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
                               programaId,
                               horaInicio,
                               horaFin,
-                              titularId,
+                              titularId: titularEfectivoId,
                               relevoId: item.presentador.id,
                             });
                             onCerrar();

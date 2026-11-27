@@ -55,7 +55,7 @@ export const AuthScreen: React.FC = () => {
 
             <p className="text-sm leading-relaxed text-slate-300 max-w-md">
               Mantén la programación al aire dentro del horario tradicional (Lun–Vie 7:00 a. m.–5:00
-              p. m. y Sáb 7:00 a. m.–12:00 m.), controla el descanso 3/3 y genera reportes en PDF y
+              p. m. y Sáb 7:00 a. m.–12:00 p. m.), controla el descanso 3/3 y genera reportes en PDF y
               nómina para RR. HH.
             </p>
           </div>

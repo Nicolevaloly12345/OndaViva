@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   MOTIVOS_AUSENCIA,
+  MotivoPersonalizado,
   MotivoRelevo,
   PeriodoReporte,
   Presentador,
@@ -54,6 +55,7 @@ import { StatusBadge } from './StatusBadge';
 interface ResumenReportesViewProps {
   relevos: Relevo[];
   presentadores: Presentador[];
+  motivosPersonalizados?: MotivoPersonalizado[];
   coordinadoraNombre: string;
 }
 
@@ -69,6 +71,7 @@ const PERIODOS: { id: PeriodoReporte; label: string }[] = [
 export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
   relevos,
   presentadores,
+  motivosPersonalizados = [],
   coordinadoraNombre,
 }) => {
   const hoyISO = toISODateLocal(new Date());
@@ -328,18 +331,43 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
     [resumenPresentadores]
   );
 
-  // Gráfica 3: Motivos de ausencia
+  // Gráfica 3: Motivos de ausencia (oficiales + personalizados)
   const datosPorMotivo = useMemo(() => {
-    const conteo = new Map<MotivoRelevo, number>();
-    for (const m of MOTIVOS_ORDEN) conteo.set(m, 0);
+    const listaMotivos: MotivoRelevo[] = [...MOTIVOS_ORDEN];
+    const vistos = new Set<string>(listaMotivos);
+    const codigosPorMotivo = new Map<string, string>();
+
+    for (const m of motivosPersonalizados) {
+      codigosPorMotivo.set(m.motivo, m.codigo);
+      if (!vistos.has(m.motivo)) {
+        vistos.add(m.motivo);
+        listaMotivos.push(m.motivo);
+      }
+    }
+
+    const conteo = new Map<string, number>();
+    for (const m of listaMotivos) conteo.set(m, 0);
     for (const r of relevosPeriodo) {
+      if (r.motivoCodigo && !codigosPorMotivo.has(r.motivo)) {
+        codigosPorMotivo.set(r.motivo, r.motivoCodigo);
+      }
+      if (!vistos.has(r.motivo)) {
+        vistos.add(r.motivo);
+        listaMotivos.push(r.motivo);
+      }
       conteo.set(r.motivo, (conteo.get(r.motivo) || 0) + 1);
     }
-    return MOTIVOS_ORDEN.map((motivo) => ({
+
+    return listaMotivos.map((motivo) => ({
       motivo,
+      codigo: obtenerCodigoMotivo(
+        motivo,
+        motivosPersonalizados,
+        codigosPorMotivo.get(motivo)
+      ),
       cantidad: conteo.get(motivo) || 0,
     }));
-  }, [relevosPeriodo]);
+  }, [relevosPeriodo, motivosPersonalizados]);
 
   const maxDesglose = Math.max(1, ...desgloseGrafica.map((s) => s.total));
   const maxHorasPres = Math.max(
@@ -896,7 +924,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-800">
                     <span className="mr-1 font-mono-num text-[10px] font-bold text-orange-700">
-                      {obtenerCodigoMotivo(m.motivo)}
+                      {m.codigo}
                     </span>
                     {m.motivo}
                   </span>
@@ -1209,7 +1237,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                       </td>
                       <td className="px-3 py-2">
                         <span className="mr-1 font-mono-num text-[10px] font-bold text-slate-600">
-                          {obtenerCodigoMotivo(r.motivo)}
+                          {obtenerCodigoMotivo(r.motivo, motivosPersonalizados, r.motivoCodigo)}
                         </span>
                         {r.motivo}
                       </td>

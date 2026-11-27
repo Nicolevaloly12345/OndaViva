@@ -4,7 +4,7 @@
  * la sincronización en tiempo real con Cloud Firestore, las alertas de cabina
  * y la navegación entre Bitácora, Parrilla Semanal, Equipo y Reportes/RR. HH.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   AlertTriangle,
@@ -45,6 +45,7 @@ import {
   CambioHistorialRelevo,
   EstadoRelevo,
   FiltrosBitacora,
+  MotivoPersonalizado,
   Presentador,
   Programa,
   Relevo,
@@ -58,21 +59,25 @@ import {
   asegurarPerfilYEspacioCloud,
   borrarTodosRelevosCloud,
   cambiarEstadoRelevoCloud,
+  crearMotivoPersonalizadoCloud,
   crearPresentadorCloud,
   crearProgramaCloud,
   crearRelevoCloud,
+  eliminarMotivoPersonalizadoCloud,
   eliminarPresentadorCloud,
   eliminarProgramaCloud,
   eliminarRelevoCloud,
   PerfilCoordinador,
   reemplazarCatalogoYRelevosCloud,
   restaurarBackupCloud,
+  sincronizarParrillaCompletaSiEsLegada,
   suscribirEspacioCloud,
 } from './utils/firestoreBitacora';
 import {
   detectarChoquesHorario,
   obtenerCodigoMotivo,
   obtenerEstadoSoporte,
+  obtenerTodosTitularesPrograma,
   soporteATipoRemuneracion,
 } from './utils/relevoLogic';
 
@@ -96,6 +101,7 @@ export default function App() {
   const [presentadores, setPresentadores] = useState<Presentador[]>([]);
   const [programas, setProgramas] = useState<Programa[]>([]);
   const [relevos, setRelevos] = useState<Relevo[]>([]);
+  const [motivosPersonalizados, setMotivosPersonalizados] = useState<MotivoPersonalizado[]>([]);
 
   const [vista, setVista] = useState<VistaActiva>('bitacora');
   const [filtros, setFiltros] = useState<FiltrosBitacora>({
@@ -144,6 +150,7 @@ export default function App() {
         setPresentadores([]);
         setProgramas([]);
         setRelevos([]);
+        setMotivosPersonalizados([]);
         setMiPresentadorId('');
         setCargandoNube(false);
         setModalFormAbierto(false);
@@ -162,7 +169,7 @@ export default function App() {
 
     let cancelado = false;
     let unsubDatos: (() => void) | null = null;
-    const cargados = { pres: false, prog: false, rel: false };
+    const cargados = { pres: false, prog: false, rel: false, mot: false };
 
     setCargandoNube(true);
     setFirestoreError(null);
@@ -183,7 +190,7 @@ export default function App() {
             if (cancelado) return;
             setPresentadores(lista);
             cargados.pres = true;
-            if (cargados.pres && cargados.prog && cargados.rel) {
+            if (cargados.pres && cargados.prog && cargados.rel && cargados.mot) {
               setCargandoNube(false);
             }
           },
@@ -191,7 +198,7 @@ export default function App() {
             if (cancelado) return;
             setProgramas(lista);
             cargados.prog = true;
-            if (cargados.pres && cargados.prog && cargados.rel) {
+            if (cargados.pres && cargados.prog && cargados.rel && cargados.mot) {
               setCargandoNube(false);
             }
           },
@@ -199,7 +206,15 @@ export default function App() {
             if (cancelado) return;
             setRelevos(lista);
             cargados.rel = true;
-            if (cargados.pres && cargados.prog && cargados.rel) {
+            if (cargados.pres && cargados.prog && cargados.rel && cargados.mot) {
+              setCargandoNube(false);
+            }
+          },
+          onMotivosPersonalizados: (lista) => {
+            if (cancelado) return;
+            setMotivosPersonalizados(lista);
+            cargados.mot = true;
+            if (cargados.pres && cargados.prog && cargados.rel && cargados.mot) {
               setCargandoNube(false);
             }
           },
@@ -223,6 +238,23 @@ export default function App() {
       if (unsubDatos) unsubDatos();
     };
   }, [usuarioFirebase]);
+
+  const parrillaSincronizadaUidRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!usuarioFirebase || cargandoNube || programas.length === 0) return;
+    if (parrillaSincronizadaUidRef.current === usuarioFirebase.uid) return;
+    parrillaSincronizadaUidRef.current = usuarioFirebase.uid;
+
+    void sincronizarParrillaCompletaSiEsLegada(usuarioFirebase.uid, programas).then(
+      (actualizada) => {
+        if (actualizada) {
+          setAvisoToast(
+            'Parrilla actualizada a 12 programas (individuales y en pareja) con los 34 presentadores activos.'
+          );
+        }
+      }
+    );
+  }, [usuarioFirebase, cargandoNube, programas]);
 
   const mostrarToast = (mensaje: string) => {
     setAvisoToast(mensaje);
@@ -352,8 +384,14 @@ export default function App() {
           }
           if (previo.motivo !== datos.motivo) {
             cambios.push(
-              `Motivo: ${obtenerCodigoMotivo(previo.motivo)} → ${obtenerCodigoMotivo(
-                datos.motivo
+              `Motivo: ${obtenerCodigoMotivo(
+                previo.motivo,
+                motivosPersonalizados,
+                previo.motivoCodigo
+              )} → ${obtenerCodigoMotivo(
+                datos.motivo,
+                motivosPersonalizados,
+                datos.motivoCodigo
               )}`
             );
           }
@@ -381,6 +419,7 @@ export default function App() {
           relevoId: datos.relevoId,
           relevoNombre: datos.relevoNombre,
           motivo: datos.motivo,
+          motivoCodigo: datos.motivoCodigo,
           estadoSoporte: estadoSoporteFinal,
           tipoRemuneracion: tipoRemFinal,
           estado: datos.estado,
@@ -533,8 +572,8 @@ export default function App() {
         mostrarToast('Registro de relevo eliminado.');
       } else if (confirmacion.tipo === 'eliminarPresentador') {
         const idEliminar = confirmacion.presentador.id;
-        const programasAfectados = programas.filter(
-          (prog) => prog.titularDefaultId === idEliminar
+        const programasAfectados = programas.filter((prog) =>
+          obtenerTodosTitularesPrograma(prog).includes(idEliminar)
         );
         await eliminarPresentadorCloud(
           usuarioFirebase.uid,
@@ -570,6 +609,28 @@ export default function App() {
     try {
       await restaurarBackupCloud(usuarioFirebase.uid, backup);
       mostrarToast('Copia de seguridad restaurada en la nube con éxito.');
+    } catch (err) {
+      setFirestoreError(err instanceof Error ? err : new Error(String(err)));
+    }
+  };
+
+  const handleCrearMotivoPersonalizado = async (
+    datos: Omit<MotivoPersonalizado, 'id' | 'esPersonalizado'>
+  ) => {
+    if (!usuarioFirebase) return;
+    try {
+      await crearMotivoPersonalizadoCloud(usuarioFirebase.uid, datos);
+      mostrarToast(`Código "${datos.codigo}" guardado en tu catálogo de motivos.`);
+    } catch (err) {
+      setFirestoreError(err instanceof Error ? err : new Error(String(err)));
+    }
+  };
+
+  const handleEliminarMotivoPersonalizado = async (motivoId: string) => {
+    if (!usuarioFirebase) return;
+    try {
+      await eliminarMotivoPersonalizadoCloud(usuarioFirebase.uid, motivoId);
+      mostrarToast('Código personalizado eliminado del catálogo.');
     } catch (err) {
       setFirestoreError(err instanceof Error ? err : new Error(String(err)));
     }
@@ -613,7 +674,7 @@ export default function App() {
     return {
       titulo: '¿Restaurar datos de ejemplo?',
       mensaje:
-        'Se reemplazarán los datos actuales con los 34 presentadores, 10 programas y relevos de prueba de Onda Viva.',
+        'Se reemplazarán los datos actuales con los 34 presentadores, 12 programas y relevos de prueba de Onda Viva.',
       textoConfirmar: 'Cargar datos de ejemplo',
       variante: 'advertencia' as const,
     };
@@ -895,13 +956,16 @@ export default function App() {
       </section>
 
       {/* Monitor en vivo "Al Aire Ahora" con reloj real y cálculo de cambio de turno */}
-      <MonitorEnVivo
-        programas={programas}
-        presentadores={presentadores}
-        relevos={relevos}
-        onEditarRelevo={handleAbrirEditarRelevo}
-        onRegistrarParaPrograma={handleAbrirDesdeParrilla}
-      />
+      <div data-tour-id="tour-monitor-vivo">
+        <MonitorEnVivo
+          programas={programas}
+          presentadores={presentadores}
+          relevos={relevos}
+          motivosPersonalizados={motivosPersonalizados}
+          onEditarRelevo={handleAbrirEditarRelevo}
+          onRegistrarParaPrograma={handleAbrirDesdeParrilla}
+        />
+      </div>
 
       {/* Contenido principal */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
@@ -1012,6 +1076,7 @@ export default function App() {
               presentadores={presentadores}
               programas={programas}
               choques={choques}
+              motivosPersonalizados={motivosPersonalizados}
               filtros={filtros}
               usuarioNombre={nombreCoordinador}
               miPresentadorId={miPresentadorId}
@@ -1067,6 +1132,7 @@ export default function App() {
             <ResumenReportesView
               relevos={relevos}
               presentadores={presentadores}
+              motivosPersonalizados={motivosPersonalizados}
               coordinadoraNombre={nombreCoordinador}
             />
           </div>
@@ -1081,6 +1147,9 @@ export default function App() {
         presentadores={presentadores}
         programas={programas}
         relevosExistentes={relevos}
+        motivosPersonalizados={motivosPersonalizados}
+        onCrearMotivoPersonalizado={handleCrearMotivoPersonalizado}
+        onEliminarMotivoPersonalizado={handleEliminarMotivoPersonalizado}
         onGuardar={handleGuardarRelevo}
         onCerrar={() => {
           setModalFormAbierto(false);
@@ -1094,6 +1163,7 @@ export default function App() {
         presentadores={presentadores}
         programas={programas}
         relevos={relevos}
+        motivosPersonalizados={motivosPersonalizados}
         onRestaurarBackup={handleRestaurarBackup}
         onSolicitarEmpezarDeCero={() => setConfirmacion({ tipo: 'empezarDeCero' })}
         onSolicitarCargarEjemplo={() => setConfirmacion({ tipo: 'cargarEjemplo' })}

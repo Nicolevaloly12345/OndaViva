@@ -841,7 +841,7 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
         y + 4.7
       );
       doc.text(
-        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo)} ${r.motivo}`).slice(0, 15),
+        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo)} ${r.motivo}`).slice(0, 15),
         margin + 134,
         y + 4.7
       );
@@ -913,7 +913,7 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
         y + 4.7
       );
       doc.text(
-        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo)} ${r.motivo}`).slice(0, 15),
+        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo)} ${r.motivo}`).slice(0, 15),
         margin + 134,
         y + 4.7
       );

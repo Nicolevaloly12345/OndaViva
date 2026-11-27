@@ -23,9 +23,12 @@ import {
   BackupData,
   CambioHistorialRelevo,
   CATALOGO_MOTIVOS_AUSENCIA,
+  CATEGORIAS_MOTIVOS_AUSENCIA,
+  CategoriaMotivoAusencia,
   EstadoRelevo,
   EstadoSoporte,
   MOTIVOS_AUSENCIA,
+  MotivoPersonalizado,
   MotivoRelevo,
   Presentador,
   Programa,
@@ -33,6 +36,7 @@ import {
   TipoRemuneracion,
 } from '../types/bitacora';
 import {
+  obtenerCodigoMotivo,
   obtenerEstadoSoporte,
   ordenarRelevosRecientePrimero,
   soporteATipoRemuneracion,
@@ -63,20 +67,41 @@ const MAPA_MOTIVOS_LEGADO: Record<string, MotivoRelevo> = {
   Otro: 'Permiso personal autorizado',
 };
 
-/** Convierte un motivo antiguo o código al catálogo oficial de Onda Viva */
+/** Normaliza un motivo de ausencia (oficial, legado o personalizado creado por coordinación) */
 function normalizarMotivoPermiso(rawMotivo: unknown): MotivoRelevo {
   if (typeof rawMotivo !== 'string') return 'Permiso personal autorizado';
-  if ((MOTIVOS_AUSENCIA as readonly string[]).includes(rawMotivo)) {
-    return rawMotivo as MotivoRelevo;
+  const limpio = rawMotivo.trim().slice(0, 80);
+  if (limpio.length < 2) return 'Permiso personal autorizado';
+  if ((MOTIVOS_AUSENCIA as readonly string[]).includes(limpio)) {
+    return limpio as MotivoRelevo;
   }
   const porCodigo = CATALOGO_MOTIVOS_AUSENCIA.find(
-    (item) => item.codigo.toUpperCase() === rawMotivo.trim().toUpperCase()
+    (item) => item.codigo.toUpperCase() === limpio.toUpperCase()
   );
   if (porCodigo) return porCodigo.motivo;
-  if (rawMotivo in MAPA_MOTIVOS_LEGADO) {
-    return MAPA_MOTIVOS_LEGADO[rawMotivo];
+  if (limpio in MAPA_MOTIVOS_LEGADO) {
+    return MAPA_MOTIVOS_LEGADO[limpio];
   }
-  return 'Permiso personal autorizado';
+  return limpio;
+}
+
+const CATEGORIAS_VALIDAS = CATEGORIAS_MOTIVOS_AUSENCIA.map((c) => c.id);
+
+function normalizarCategoriaMotivo(raw: unknown): CategoriaMotivoAusencia {
+  if (
+    typeof raw === 'string' &&
+    CATEGORIAS_VALIDAS.includes(raw as CategoriaMotivoAusencia)
+  ) {
+    return raw as CategoriaMotivoAusencia;
+  }
+  return 'Permisos, transporte y novedades';
+}
+
+function normalizarSoportePorDefecto(raw: unknown): EstadoSoporte {
+  if (raw === 'Si' || raw === 'No' || raw === 'Pendiente') {
+    return raw;
+  }
+  return 'Pendiente';
 }
 
 const ESTADOS_VALIDOS: EstadoRelevo[] = ['Pendiente', 'Cubierto', 'Sin cubrir'];
@@ -143,6 +168,36 @@ function construirPayloadPrograma(
     horaFin: sanitizarHora(prog.horaFin, '08:00'),
     dias: (prog.dias || 'Lunes a viernes').trim().slice(0, 120),
     titularDefaultId: (prog.titularDefaultId || '').slice(0, 128),
+    titularSecundarioId: (prog.titularSecundarioId || '').slice(0, 128),
+    titularAlternoId: (prog.titularAlternoId || '').slice(0, 128),
+    titularAlternoSecundarioId: (prog.titularAlternoSecundarioId || '').slice(0, 128),
+    updatedAt: serverTimestamp(),
+  };
+  return incluirCreatedAt ? { ...base, createdAt: serverTimestamp() } : base;
+}
+
+function construirPayloadMotivoPersonalizado(
+  uid: string,
+  m: Omit<MotivoPersonalizado, 'id' | 'esPersonalizado'>,
+  incluirCreatedAt: boolean
+) {
+  const codigo = (m.codigo || 'PERS')
+    .trim()
+    .toUpperCase()
+    .slice(0, 16);
+  const motivo = (m.motivo || 'Motivo personalizado').trim().slice(0, 80);
+  const cuandoUsarlo = (
+    m.cuandoUsarlo || 'Código agregado por la coordinación de Onda Viva.'
+  )
+    .trim()
+    .slice(0, 240);
+  const base = {
+    ownerId: uid,
+    codigo: codigo.length >= 2 ? codigo : `${codigo}X`,
+    motivo: motivo.length >= 2 ? motivo : `${motivo} `,
+    categoria: normalizarCategoriaMotivo(m.categoria),
+    cuandoUsarlo,
+    soportePorDefecto: normalizarSoportePorDefecto(m.soportePorDefecto),
     updatedAt: serverTimestamp(),
   };
   return incluirCreatedAt ? { ...base, createdAt: serverTimestamp() } : base;
@@ -154,6 +209,9 @@ function construirPayloadRelevo(
   incluirCreatedAt: boolean
 ) {
   const motivo: MotivoRelevo = normalizarMotivoPermiso(r.motivo);
+  const motivoCodigo = obtenerCodigoMotivo(motivo, [], r.motivoCodigo)
+    .trim()
+    .slice(0, 20);
   const estado: EstadoRelevo = ESTADOS_VALIDOS.includes(r.estado)
     ? r.estado
     : 'Pendiente';
@@ -178,6 +236,7 @@ function construirPayloadRelevo(
     relevoNombre:
       estado === 'Cubierto' ? (r.relevoNombre || '').trim().slice(0, 120) : '',
     motivo,
+    motivoCodigo,
     estadoSoporte,
     tipoRemuneracion,
     estado,
@@ -377,12 +436,14 @@ export function suscribirEspacioCloud(
     onPresentadores: (lista: Presentador[]) => void;
     onProgramas: (lista: Programa[]) => void;
     onRelevos: (lista: Relevo[]) => void;
+    onMotivosPersonalizados?: (lista: MotivoPersonalizado[]) => void;
     onError: (err: Error) => void;
   }
 ): () => void {
   const presPath = `users/${uid}/presentadores`;
   const progPath = `users/${uid}/programas`;
   const relPath = `users/${uid}/relevos`;
+  const motPath = `users/${uid}/motivos`;
 
   const qPres = query(
     collection(db, 'users', uid, 'presentadores'),
@@ -394,6 +455,10 @@ export function suscribirEspacioCloud(
   );
   const qRel = query(
     collection(db, 'users', uid, 'relevos'),
+    where('ownerId', '==', uid)
+  );
+  const qMot = query(
+    collection(db, 'users', uid, 'motivos'),
     where('ownerId', '==', uid)
   );
 
@@ -437,6 +502,15 @@ export function suscribirEspacioCloud(
             horaFin: String(data.horaFin || '08:00'),
             dias: String(data.dias || ''),
             titularDefaultId: String(data.titularDefaultId || ''),
+            titularSecundarioId: data.titularSecundarioId
+              ? String(data.titularSecundarioId)
+              : '',
+            titularAlternoId: data.titularAlternoId
+              ? String(data.titularAlternoId)
+              : '',
+            titularAlternoSecundarioId: data.titularAlternoSecundarioId
+              ? String(data.titularAlternoSecundarioId)
+              : '',
           };
         })
         .sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
@@ -468,6 +542,7 @@ export function suscribirEspacioCloud(
           relevoId: String(data.relevoId || ''),
           relevoNombre: String(data.relevoNombre || ''),
           motivo: normalizarMotivoPermiso(data.motivo),
+          motivoCodigo: data.motivoCodigo ? String(data.motivoCodigo) : undefined,
           estadoSoporte:
             data.estadoSoporte === 'Si' ||
             data.estadoSoporte === 'No' ||
@@ -499,11 +574,70 @@ export function suscribirEspacioCloud(
     }
   );
 
+  const unsubMot = onSnapshot(
+    qMot,
+    (snapshot) => {
+      const items: MotivoPersonalizado[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            codigo: String(data.codigo || '').trim().toUpperCase(),
+            motivo: String(data.motivo || '').trim(),
+            categoria: normalizarCategoriaMotivo(data.categoria),
+            cuandoUsarlo: String(data.cuandoUsarlo || '').trim(),
+            soportePorDefecto: normalizarSoportePorDefecto(data.soportePorDefecto),
+            esPersonalizado: true as const,
+          };
+        })
+        .filter((item) => item.codigo && item.motivo)
+        .sort((a, b) => a.codigo.localeCompare(b.codigo));
+      callbacks.onMotivosPersonalizados?.(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, motPath);
+      } catch (e) {
+        callbacks.onError(e instanceof Error ? e : new Error(String(e)));
+      }
+    }
+  );
+
   return () => {
     unsubPres();
     unsubProg();
     unsubRel();
+    unsubMot();
   };
+}
+
+export async function crearMotivoPersonalizadoCloud(
+  uid: string,
+  datos: Omit<MotivoPersonalizado, 'id' | 'esPersonalizado'>
+): Promise<string> {
+  const id = sanitizarId(`mot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const path = `users/${uid}/motivos/${id}`;
+  try {
+    await setDoc(
+      doc(db, 'users', uid, 'motivos', id),
+      construirPayloadMotivoPersonalizado(uid, datos, true)
+    );
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function eliminarMotivoPersonalizadoCloud(
+  uid: string,
+  motivoId: string
+): Promise<void> {
+  const path = `users/${uid}/motivos/${motivoId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'motivos', motivoId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export async function crearRelevoCloud(
@@ -537,6 +671,7 @@ export async function actualizarRelevoCloud(
     relevoId: string;
     relevoNombre: string;
     motivo: MotivoRelevo;
+    motivoCodigo?: string;
     estadoSoporte: EstadoSoporte;
     tipoRemuneracion: TipoRemuneracion;
     estado: EstadoRelevo;
@@ -547,6 +682,14 @@ export async function actualizarRelevoCloud(
   }
 ): Promise<void> {
   const path = `users/${uid}/relevos/${relevoId}`;
+  const motivoNorm = normalizarMotivoPermiso(cambios.motivo);
+  const codigoFinal = obtenerCodigoMotivo(
+    motivoNorm,
+    [],
+    cambios.motivoCodigo
+  )
+    .trim()
+    .slice(0, 20);
   try {
     await updateDoc(doc(db, 'users', uid, 'relevos', relevoId), {
       fecha: sanitizarFecha(cambios.fecha),
@@ -559,7 +702,8 @@ export async function actualizarRelevoCloud(
       relevoId: cambios.estado === 'Cubierto' ? cambios.relevoId.slice(0, 128) : '',
       relevoNombre:
         cambios.estado === 'Cubierto' ? cambios.relevoNombre.trim().slice(0, 120) : '',
-      motivo: normalizarMotivoPermiso(cambios.motivo),
+      motivo: motivoNorm,
+      motivoCodigo: codigoFinal,
       estadoSoporte: cambios.estadoSoporte,
       tipoRemuneracion: cambios.tipoRemuneracion,
       estado: cambios.estado,
@@ -678,7 +822,15 @@ export async function eliminarPresentadorCloud(
     batch.delete(doc(db, 'users', uid, 'presentadores', presentadorId));
     for (const prog of programasAfectados) {
       batch.update(doc(db, 'users', uid, 'programas', prog.id), {
-        titularDefaultId: '',
+        titularDefaultId: prog.titularDefaultId === presentadorId ? '' : prog.titularDefaultId,
+        titularSecundarioId:
+          prog.titularSecundarioId === presentadorId ? '' : prog.titularSecundarioId || '',
+        titularAlternoId:
+          prog.titularAlternoId === presentadorId ? '' : prog.titularAlternoId || '',
+        titularAlternoSecundarioId:
+          prog.titularAlternoSecundarioId === presentadorId
+            ? ''
+            : prog.titularAlternoSecundarioId || '',
         updatedAt: serverTimestamp(),
       });
     }
@@ -718,6 +870,9 @@ export async function actualizarProgramaCloud(
       horaFin: sanitizarHora(actualizado.horaFin, '08:00'),
       dias: actualizado.dias.trim().slice(0, 120),
       titularDefaultId: (actualizado.titularDefaultId || '').slice(0, 128),
+      titularSecundarioId: (actualizado.titularSecundarioId || '').slice(0, 128),
+      titularAlternoId: (actualizado.titularAlternoId || '').slice(0, 128),
+      titularAlternoSecundarioId: (actualizado.titularAlternoSecundarioId || '').slice(0, 128),
       updatedAt: serverTimestamp(),
     });
     for (const r of relevosAfectados) {
@@ -762,7 +917,8 @@ export async function reemplazarCatalogoYRelevosCloud(
   presentadores: Presentador[],
   programas: Programa[],
   relevos: Relevo[],
-  limpiarExistentes = true
+  limpiarExistentes = true,
+  motivosPersonalizados?: MotivoPersonalizado[]
 ): Promise<void> {
   const ops: Array<
     | { tipo: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
@@ -771,7 +927,7 @@ export async function reemplazarCatalogoYRelevosCloud(
 
   if (limpiarExistentes) {
     try {
-      const [sPres, sProg, sRel] = await Promise.all([
+      const [sPres, sProg, sRel, sMot] = await Promise.all([
         getDocs(
           query(
             collection(db, 'users', uid, 'presentadores'),
@@ -784,13 +940,30 @@ export async function reemplazarCatalogoYRelevosCloud(
         getDocs(
           query(collection(db, 'users', uid, 'relevos'), where('ownerId', '==', uid))
         ),
+        motivosPersonalizados !== undefined
+          ? getDocs(
+              query(collection(db, 'users', uid, 'motivos'), where('ownerId', '==', uid))
+            )
+          : Promise.resolve(null),
       ]);
       sPres.docs.forEach((d) => ops.push({ tipo: 'delete', ref: d.ref }));
       sProg.docs.forEach((d) => ops.push({ tipo: 'delete', ref: d.ref }));
       sRel.docs.forEach((d) => ops.push({ tipo: 'delete', ref: d.ref }));
+      sMot?.docs.forEach((d) => ops.push({ tipo: 'delete', ref: d.ref }));
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, `users/${uid}`);
     }
+  }
+
+  if (Array.isArray(motivosPersonalizados)) {
+    motivosPersonalizados.forEach((m, idx) => {
+      const id = sanitizarId(m.id || `mot-${idx}`, `mot-${idx}`);
+      ops.push({
+        tipo: 'set',
+        ref: doc(db, 'users', uid, 'motivos', id),
+        data: construirPayloadMotivoPersonalizado(uid, m, true),
+      });
+    });
   }
 
   const idMapPres = new Map<string, string>();
@@ -817,6 +990,16 @@ export async function reemplazarCatalogoYRelevosCloud(
           ...prog,
           titularDefaultId:
             idMapPres.get(prog.titularDefaultId) || prog.titularDefaultId || '',
+          titularSecundarioId: prog.titularSecundarioId
+            ? idMapPres.get(prog.titularSecundarioId) || prog.titularSecundarioId
+            : '',
+          titularAlternoId: prog.titularAlternoId
+            ? idMapPres.get(prog.titularAlternoId) || prog.titularAlternoId
+            : '',
+          titularAlternoSecundarioId: prog.titularAlternoSecundarioId
+            ? idMapPres.get(prog.titularAlternoSecundarioId) ||
+              prog.titularAlternoSecundarioId
+            : '',
         },
         true
       ),
@@ -860,6 +1043,70 @@ export async function restaurarBackupCloud(
     backup.presentadores,
     backup.programas,
     backup.relevos,
-    true
+    true,
+    backup.motivosPersonalizados
   );
+}
+
+/**
+ * Si una cuenta existente conserva la semilla antigua sin parejas (de 10 o de 34 programas),
+ * la actualiza automáticamente a la parrilla oficial de 12 programas (individuales y en pareja)
+ * manteniendo activos a los 34 presentadores sin dejar franjas en blanco.
+ */
+export async function sincronizarParrillaCompletaSiEsLegada(
+  uid: string,
+  programasActuales: Programa[]
+): Promise<boolean> {
+  const sinParejas = !programasActuales.some(
+    (p) => Boolean(p.titularSecundarioId) || Boolean(p.titularAlternoId)
+  );
+  const esSemilla34Legada =
+    sinParejas &&
+    programasActuales.length === 34 &&
+    programasActuales.every((p) => /^prog-(0[1-9]|[12]\d|3[0-4])$/.test(p.id));
+  const esSemilla10Legada =
+    sinParejas &&
+    programasActuales.length > 0 &&
+    programasActuales.length <= 10 &&
+    programasActuales.every((p) => /^prog-(0[1-9]|10)$/.test(p.id));
+
+  if (!esSemilla34Legada && !esSemilla10Legada) {
+    return false;
+  }
+
+  const idsExistentes = new Set(programasActuales.map((p) => p.id));
+  const idsNuevos = new Set(PROGRAMAS_INICIALES.map((p) => p.id));
+  const path = `users/${uid}/programas`;
+
+  try {
+    const batch = writeBatch(db);
+    for (const prog of PROGRAMAS_INICIALES) {
+      const ref = doc(db, 'users', uid, 'programas', prog.id);
+      if (idsExistentes.has(prog.id)) {
+        batch.update(ref, {
+          nombre: prog.nombre.trim().slice(0, 140),
+          horaInicio: sanitizarHora(prog.horaInicio, '07:00'),
+          horaFin: sanitizarHora(prog.horaFin, '08:00'),
+          dias: prog.dias.trim().slice(0, 120),
+          titularDefaultId: (prog.titularDefaultId || '').slice(0, 128),
+          titularSecundarioId: (prog.titularSecundarioId || '').slice(0, 128),
+          titularAlternoId: (prog.titularAlternoId || '').slice(0, 128),
+          titularAlternoSecundarioId: (prog.titularAlternoSecundarioId || '').slice(0, 128),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(ref, construirPayloadPrograma(uid, prog, true));
+      }
+    }
+    for (const viejo of programasActuales) {
+      if (!idsNuevos.has(viejo.id)) {
+        batch.delete(doc(db, 'users', uid, 'programas', viejo.id));
+      }
+    }
+    await batch.commit();
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    return false;
+  }
 }

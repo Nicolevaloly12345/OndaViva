@@ -69,7 +69,7 @@ export function exportarRelevosCSV(
       formatearHoras(duracion),
       r.titularNombre,
       r.relevoNombre || 'Sin asignar',
-      obtenerCodigoMotivo(r.motivo),
+      obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo),
       r.motivo,
       etiquetaSoporte,
       etiquetaSoportePago(soporte),

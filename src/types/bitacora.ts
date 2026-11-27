@@ -38,13 +38,21 @@ export const CATEGORIAS_MOTIVOS_AUSENCIA: {
   },
 ];
 
-/** Elemento del catálogo oficial de motivos de ausencia en cabina */
+/** Elemento del catálogo (oficial o personalizado) de motivos de ausencia en cabina */
 export interface CatalogoMotivoAusencia {
+  id?: string;
   codigo: string;
   motivo: MotivoRelevo;
   categoria: CategoriaMotivoAusencia;
   cuandoUsarlo: string;
   soportePorDefecto: EstadoSoporte;
+  esPersonalizado?: boolean;
+}
+
+/** Motivo de ausencia personalizado creado por la coordinación y guardado en la nube */
+export interface MotivoPersonalizado extends CatalogoMotivoAusencia {
+  id: string;
+  esPersonalizado: true;
 }
 
 /**
@@ -166,7 +174,8 @@ export const MOTIVOS_AUSENCIA = [
 /** Alias mantenido para compatibilidad interna */
 export const MOTIVOS_PERMISO = MOTIVOS_AUSENCIA;
 
-export type MotivoRelevo = (typeof MOTIVOS_AUSENCIA)[number];
+export type MotivoOficial = (typeof MOTIVOS_AUSENCIA)[number];
+export type MotivoRelevo = MotivoOficial | (string & {});
 
 /** Clasificación salarial derivada del soporte para evaluación de nómina en RR. HH. */
 export type TipoRemuneracion = 'Remunerado' | 'No remunerado' | 'Pendiente';
@@ -182,7 +191,7 @@ export interface Presentador {
   activo: boolean;
 }
 
-/** Programa fijo de la parrilla semanal de Onda Viva */
+/** Programa fijo de la parrilla semanal de Onda Viva (individual o en pareja) */
 export interface Programa {
   id: string;
   nombre: string;
@@ -190,6 +199,9 @@ export interface Programa {
   horaFin: string;    // Formato HH:mm (24h)
   dias: string;       // Ej: "Lunes a viernes" o "Sábados"
   titularDefaultId: string;
+  titularSecundarioId?: string;          // Pareja habitual en cabina (opcional)
+  titularAlternoId?: string;             // Titular para martes y jueves si rota equipo (opcional)
+  titularAlternoSecundarioId?: string;   // Pareja del titular alterno en martes y jueves (opcional)
 }
 
 /** Entrada del historial de auditoría por cada cambio en una ficha */
@@ -214,6 +226,7 @@ export interface Relevo {
   relevoId: string;      // Vacío cuando estado es 'Pendiente' o 'Sin cubrir'
   relevoNombre: string;
   motivo: MotivoRelevo;
+  motivoCodigo?: string; // Código operativo (ej. INC-V o código personalizado)
   estadoSoporte?: EstadoSoporte;        // Si (se paga), No (no se paga), Pendiente (por verificar)
   tipoRemuneracion?: TipoRemuneracion;  // Sincronizado con estadoSoporte para RR. HH.
   estado: EstadoRelevo;
@@ -273,4 +286,5 @@ export interface BackupData {
   presentadores: Presentador[];
   programas: Programa[];
   relevos: Relevo[];
+  motivosPersonalizados?: MotivoPersonalizado[];
 }

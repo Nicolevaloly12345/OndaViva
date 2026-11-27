@@ -19,6 +19,7 @@ import {
 import {
   calcularEstadisticasPresentadores,
   MAX_RELEVOS_POR_SEMANA,
+  obtenerTodosTitularesPrograma,
 } from '../utils/relevoLogic';
 
 interface PresentadoresStatsViewProps {
@@ -70,6 +71,9 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
   const [progFin, setProgFin] = useState('08:00');
   const [progDias, setProgDias] = useState('Lunes a viernes');
   const [progTitular, setProgTitular] = useState('');
+  const [progSecundario, setProgSecundario] = useState('');
+  const [progAlterno, setProgAlterno] = useState('');
+  const [progAlternoSecundario, setProgAlternoSecundario] = useState('');
 
   const hoyISO = toISODateLocal(new Date());
   const semanaActual = getSemanaRango(hoyISO);
@@ -78,6 +82,31 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     () => calcularEstadisticasPresentadores(presentadores, relevos, hoyISO),
     [presentadores, relevos, hoyISO]
   );
+
+  const programasPorTitular = useMemo(() => {
+    const mapa = new Map<string, Programa[]>();
+    for (const prog of programas) {
+      const titulares = obtenerTodosTitularesPrograma(prog);
+      for (const titularId of titulares) {
+        const lista = mapa.get(titularId) || [];
+        lista.push(prog);
+        mapa.set(titularId, lista);
+      }
+    }
+    return mapa;
+  }, [programas]);
+
+  const presentadoresTrabajando = useMemo(() => {
+    const activos = presentadores.filter((p) => p.activo);
+    const trabajando = activos.filter((p) => {
+      const tienePrograma = (programasPorTitular.get(p.id)?.length || 0) > 0;
+      const tieneRelevo = relevos.some(
+        (r) => r.titularId === p.id || r.relevoId === p.id
+      );
+      return tienePrograma || tieneRelevo;
+    }).length;
+    return { trabajando, totalActivos: activos.length };
+  }, [presentadores, programasPorTitular, relevos]);
 
   // Líderes de saldo de equidad (Nivel 3)
   const { mayorAporte, mayorDeficit } = useMemo(() => {
@@ -162,23 +191,23 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
   const handleSubmitPrograma = (e: React.FormEvent) => {
     e.preventDefault();
     if (!progNombre.trim() || progFin <= progInicio || !validacionProg.valido) return;
+    const payload: Omit<Programa, 'id'> = {
+      nombre: progNombre.trim(),
+      horaInicio: progInicio,
+      horaFin: progFin,
+      dias: progDias.trim() || 'Lunes a viernes',
+      titularDefaultId: progTitular,
+      titularSecundarioId: progSecundario || '',
+      titularAlternoId: progAlterno || '',
+      titularAlternoSecundarioId: progAlternoSecundario || '',
+    };
     if (editProgId) {
       onEditarPrograma({
         id: editProgId,
-        nombre: progNombre.trim(),
-        horaInicio: progInicio,
-        horaFin: progFin,
-        dias: progDias.trim() || 'Lunes a viernes',
-        titularDefaultId: progTitular,
+        ...payload,
       });
     } else {
-      onAgregarPrograma({
-        nombre: progNombre.trim(),
-        horaInicio: progInicio,
-        horaFin: progFin,
-        dias: progDias.trim() || 'Lunes a viernes',
-        titularDefaultId: progTitular,
-      });
+      onAgregarPrograma(payload);
     }
     setEditProgId(null);
     setProgNombre('');
@@ -186,6 +215,9 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     setProgFin('08:00');
     setProgDias('Lunes a viernes');
     setProgTitular('');
+    setProgSecundario('');
+    setProgAlterno('');
+    setProgAlternoSecundario('');
   };
 
   const iniciarEdicionPrograma = (prog: Programa) => {
@@ -195,6 +227,9 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     setProgFin(prog.horaFin);
     setProgDias(prog.dias);
     setProgTitular(prog.titularDefaultId);
+    setProgSecundario(prog.titularSecundarioId || '');
+    setProgAlterno(prog.titularAlternoId || '');
+    setProgAlternoSecundario(prog.titularAlternoSecundarioId || '');
   };
 
   return (
@@ -246,10 +281,15 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
           </button>
         </div>
 
-        <p className="text-xs text-slate-500">
-          Semana activa: <strong className="text-slate-700">{semanaActual.etiqueta}</strong> · Límite{' '}
-          <span className="font-mono-num">{MAX_RELEVOS_POR_SEMANA}</span> relevos/semana
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">
+            {presentadoresTrabajando.trabajando} de {presentadoresTrabajando.totalActivos} trabajando al aire
+          </span>
+          <span>
+            Semana activa: <strong className="text-slate-700">{semanaActual.etiqueta}</strong> · Límite{' '}
+            <span className="font-mono-num">{MAX_RELEVOS_POR_SEMANA}</span> relevos/semana
+          </span>
+        </div>
       </div>
 
       {/* SUBVISTA 1: CONTADORES Y SALDO DE EQUIDAD (Nivel 1 #7 + Nivel 3 #3) */}
@@ -382,6 +422,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                     <th className="px-4 py-3">Presentador</th>
+                    <th className="px-4 py-3">Programa titular en parrilla</th>
                     <th className="px-4 py-3 text-right">Relevos hechos</th>
                     <th className="px-4 py-3 text-right">Horas cubiertas</th>
                     <th className="px-4 py-3 text-right">Veces relevado</th>
@@ -392,6 +433,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {statsFiltradas.map((st) => {
                     const alLimite = st.relevosSemanaActual >= MAX_RELEVOS_POR_SEMANA;
+                    const programasTitular = programasPorTitular.get(st.presentador.id) || [];
                     return (
                       <tr key={st.presentador.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3">
@@ -406,6 +448,53 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                           <div className="text-xs text-slate-500">
                             {st.presentador.especialidad}
                           </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {programasTitular.length > 0 ? (
+                            <div className="space-y-1">
+                              {programasTitular.map((prog) => {
+                                const esLMV =
+                                  prog.titularDefaultId === st.presentador.id ||
+                                  prog.titularSecundarioId === st.presentador.id;
+                                const esMJ =
+                                  prog.titularAlternoId === st.presentador.id ||
+                                  prog.titularAlternoSecundarioId === st.presentador.id;
+                                const enParejaLMV =
+                                  esLMV &&
+                                  Boolean(prog.titularDefaultId && prog.titularSecundarioId);
+                                const enParejaMJ =
+                                  esMJ &&
+                                  Boolean(prog.titularAlternoId && prog.titularAlternoSecundarioId);
+                                const etiquetaRol = prog.titularAlternoId
+                                  ? esLMV && esMJ
+                                    ? ' · L–V'
+                                    : esMJ
+                                    ? ` · Mar/Jue${enParejaMJ ? ' (en pareja)' : ''}`
+                                    : ` · Lun/Mié/Vie${enParejaLMV ? ' (en pareja)' : ''}`
+                                  : enParejaLMV
+                                  ? ' · En pareja'
+                                  : '';
+                                return (
+                                  <div key={prog.id}>
+                                    <span className="font-semibold text-slate-900">
+                                      {prog.nombre}
+                                    </span>
+                                    <span className="block text-[11px] text-slate-500">
+                                      {prog.dias}
+                                      {etiquetaRol} ·{' '}
+                                      <span className="font-mono-num">
+                                        {formatearRangoHorario(prog.horaInicio, prog.horaFin)}
+                                      </span>
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">
+                              Rotación de relevos
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right font-mono-num font-semibold text-slate-900">
                           {st.relevosHechos}
@@ -642,7 +731,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
               </div>
             </div>
             <p className="text-[11px] text-slate-500">
-              Horario tradicional: Lun–Vie 7:00 a. m.–5:00 p. m. · Sáb 7:00 a. m.–12:00 m.
+              Horario tradicional: Lun–Vie 7:00 a. m.–5:00 p. m. · Sáb 7:00 a. m.–12:00 p. m.
             </p>
             {progFin <= progInicio && (
               <p className="text-xs text-red-600">
@@ -671,7 +760,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
 
             <div>
               <label htmlFor="prog-titular" className="block text-xs font-semibold text-slate-700">
-                Presentador titular habitual
+                Presentador titular principal
               </label>
               <select
                 id="prog-titular"
@@ -686,6 +775,77 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label htmlFor="prog-secundario" className="block text-xs font-semibold text-slate-700">
+                Segundo titular · pareja al aire (opcional)
+              </label>
+              <select
+                id="prog-secundario"
+                value={progSecundario}
+                onChange={(e) => setProgSecundario(e.target.value)}
+                className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Programa individual (sin pareja)</option>
+                {presentadores
+                  .filter((p) => p.id !== progTitular)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3">
+              <div>
+                <label htmlFor="prog-alterno" className="block text-xs font-semibold text-slate-700">
+                  Titular Mar/Jue · si rota equipo (opcional)
+                </label>
+                <select
+                  id="prog-alterno"
+                  value={progAlterno}
+                  onChange={(e) => {
+                    setProgAlterno(e.target.value);
+                    if (!e.target.value) setProgAlternoSecundario('');
+                  }}
+                  className="mt-1 w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                >
+                  <option value="">Mismo equipo todos los días</option>
+                  {presentadores.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {progAlterno && (
+                <div>
+                  <label
+                    htmlFor="prog-alterno-sec"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Pareja Mar/Jue (opcional)
+                  </label>
+                  <select
+                    id="prog-alterno-sec"
+                    value={progAlternoSecundario}
+                    onChange={(e) => setProgAlternoSecundario(e.target.value)}
+                    className="mt-1 w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                  >
+                    <option value="">Sin pareja Mar/Jue</option>
+                    {presentadores
+                      .filter((p) => p.id !== progAlterno)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nombre}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div className="flex gap-2 pt-1">
@@ -706,6 +866,9 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                     setProgFin('08:00');
                     setProgDias('Lunes a viernes');
                     setProgTitular('');
+                    setProgSecundario('');
+                    setProgAlterno('');
+                    setProgAlternoSecundario('');
                   }}
                   className="min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700"
                 >
@@ -721,25 +884,50 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
             </div>
             <div className="divide-y divide-slate-100">
               {programas.map((prog) => {
-                const titular = presentadores.find((p) => p.id === prog.titularDefaultId);
+                const nombreDe = (id?: string) =>
+                  id ? presentadores.find((p) => p.id === id)?.nombre || '' : '';
+                const t1 = nombreDe(prog.titularDefaultId);
+                const t2 = nombreDe(prog.titularSecundarioId);
+                const a1 = nombreDe(prog.titularAlternoId);
+                const a2 = nombreDe(prog.titularAlternoSecundarioId);
+
+                const equipoBase = t1 && t2 ? `${t1} y ${t2}` : t1 || 'Sin asignar';
+                const equipoAlt = a1 && a2 ? `${a1} y ${a2}` : a1;
+                const esEnPareja = Boolean((t1 && t2) || (a1 && a2));
+
                 return (
                   <div
                     key={prog.id}
                     className="flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-slate-50"
                   >
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">{prog.nombre}</p>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-bold text-slate-900">{prog.nombre}</p>
+                        {esEnPareja && (
+                          <span className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-orange-700 border border-orange-200">
+                            En pareja
+                          </span>
+                        )}
+                      </div>
                       <p className="mt-0.5 text-xs text-slate-500">
                         <span className="font-mono-num font-medium text-slate-700">
                           {formatearRangoHorario(prog.horaInicio, prog.horaFin)}
                         </span>{' '}
-                        · {prog.dias} · Titular:{' '}
-                        <span className="font-medium text-slate-700">
-                          {titular ? titular.nombre : 'Sin asignar'}
-                        </span>
+                        · {prog.dias} ·{' '}
+                        {equipoAlt ? (
+                          <span>
+                            <strong className="text-slate-700">L/Mi/V:</strong> {equipoBase} ·{' '}
+                            <strong className="text-slate-700">Ma/Ju:</strong> {equipoAlt}
+                          </span>
+                        ) : (
+                          <span>
+                            Titular{t2 ? 'es' : ''}:{' '}
+                            <span className="font-medium text-slate-700">{equipoBase}</span>
+                          </span>
+                        )}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => iniciarEdicionPrograma(prog)}

@@ -252,7 +252,7 @@ export function formatearMesCorto(mesKey: string): string {
 /**
  * Valida que una fecha y franja horaria cumplan el horario tradicional de Onda Viva:
  * - Lunes a viernes: 7:00 a. m. a 5:00 p. m. (07:00 a 17:00)
- * - Sábados: 7:00 a. m. a 12:00 m. (07:00 a 12:00)
+ * - Sábados: 7:00 a. m. a 12:00 p. m. (07:00 a 12:00)
  * - Domingos: sin emisión tradicional
  */
 export function validarHorarioTradicional(
@@ -274,7 +274,7 @@ export function validarHorarioTradicional(
     return {
       valido: false,
       mensaje:
-        'Los domingos no hay emisión tradicional. El horario es lunes a viernes (7:00 a. m. a 5:00 p. m.) y sábados (7:00 a. m. a 12:00 m.).',
+        'Los domingos no hay emisión tradicional. El horario es lunes a viernes (7:00 a. m. a 5:00 p. m.) y sábados (7:00 a. m. a 12:00 p. m.).',
     };
   }
 
@@ -283,7 +283,7 @@ export function validarHorarioTradicional(
       return {
         valido: false,
         mensaje:
-          'Los sábados el horario tradicional es únicamente de 7:00 a. m. a 12:00 m.',
+          'Los sábados el horario tradicional es únicamente de 7:00 a. m. a 12:00 p. m.',
       };
     }
     return { valido: true };
@@ -324,7 +324,7 @@ export function validarHorarioProgramaTradicional(
     return {
       valido: false,
       mensaje:
-        'El horario tradicional es de 7:00 a. m. a 5:00 p. m. (lunes a viernes) y hasta las 12:00 m. los sábados.',
+        'El horario tradicional es de 7:00 a. m. a 5:00 p. m. (lunes a viernes) y hasta las 12:00 p. m. los sábados.',
     };
   }
 
@@ -332,8 +332,8 @@ export function validarHorarioProgramaTradicional(
     return {
       valido: false,
       mensaje: emiteEntreSemana
-        ? 'Si el programa incluye sábados, debe terminar máximo a las 12:00 m. para respetar el horario sabatino (7:00 a. m. a 12:00 m.).'
-        : 'Los sábados el horario tradicional es de 7:00 a. m. a 12:00 m.',
+        ? 'Si el programa incluye sábados, debe terminar máximo a las 12:00 p. m. para respetar el horario sabatino (7:00 a. m. a 12:00 p. m.).'
+        : 'Los sábados el horario tradicional es de 7:00 a. m. a 12:00 p. m.',
     };
   }
 
