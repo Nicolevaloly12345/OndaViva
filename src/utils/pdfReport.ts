@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import {
   EstadisticaPresentador,
+  MotivoPersonalizado,
   PeriodoReporte,
   Presentador,
   Relevo,
@@ -16,6 +17,7 @@ import {
   obtenerCodigoMotivo,
   obtenerEstadoSoporte,
   obtenerNumeroIdentificacionPresentador,
+  ordenarRelevosCronologico,
   ResumenNominaPresentador,
 } from './relevoLogic';
 
@@ -28,7 +30,7 @@ export interface DesgloseBarraReporte {
   total: number;
 }
 
-/** Totales operativos y de soporte salarial consolidados para un periodo */
+/** Totales operativos y de soporte documental consolidados para un periodo */
 export interface ResumenOperativoPeriodo {
   total: number;
   cubiertos: number;
@@ -43,7 +45,7 @@ export interface ResumenOperativoPeriodo {
   horasPendientesSoporte: number;
 }
 
-/** Datos requeridos para generar el informe operativo general en PDF */
+/** Datos requeridos para generar el informe operativo general o individual en PDF */
 export interface DatosReportePeriodoPDF {
   periodoTipo: PeriodoReporte;
   periodoTitulo: string;
@@ -56,6 +58,9 @@ export interface DatosReportePeriodoPDF {
   resumenNomina: ResumenNominaPresentador[];
   programasSinResolver: Relevo[];
   relevosPeriodo: Relevo[];
+  presentadores?: Presentador[];
+  presentadorFiltro?: Presentador | null;
+  motivosPersonalizados?: MotivoPersonalizado[];
 }
 
 /** Datos requeridos para generar el informe exclusivo de Recursos Humanos en PDF */
@@ -68,6 +73,8 @@ export interface DatosReporteRRHHPDF {
   resumenNomina: ResumenNominaPresentador[];
   relevosPeriodo: Relevo[];
   presentadores?: Presentador[];
+  presentadorFiltro?: Presentador | null;
+  motivosPersonalizados?: MotivoPersonalizado[];
 }
 
 /** Etiqueta legible para el tipo de periodo mostrado en portadas y títulos */
@@ -78,6 +85,14 @@ const ETIQUETA_PERIODO: Record<PeriodoReporte, string> = {
   anual: 'Anual',
 };
 
+/** Segmento de color para barras proporcionales horizontales */
+interface SegmentoBarra {
+  etiqueta: string;
+  valor: number;
+  detalle?: string;
+  color: readonly [number, number, number];
+}
+
 /** Normaliza guiones y comillas tipográficas para compatibilidad con la fuente Helvetica de jsPDF */
 function limpiarTextoPDF(texto: string): string {
   return String(texto || '')
@@ -86,8 +101,333 @@ function limpiarTextoPDF(texto: string): string {
     .trim();
 }
 
+/** Convierte un nombre en un sufijo seguro para nombres de archivo PDF */
+function slugificarNombre(nombre: string): string {
+  return limpiarTextoPDF(nombre)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+}
+
 /**
- * Genera y descarga el reporte operativo en PDF (Diario, Semanal, Mensual o Anual).
+ * Dibuja una tarjeta compacta con barra proporcional horizontal y leyenda de segmentos.
+ */
+function dibujarTarjetaBarraProporcional(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  width: number,
+  titulo: string,
+  subtituloDerecha: string,
+  segmentos: SegmentoBarra[]
+): number {
+  const cardH = 26;
+  doc.setDrawColor(226, 232, 240);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(x, y, width, cardH, 1.8, 1.8, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text(limpiarTextoPDF(titulo), x + 3.5, y + 5.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(100, 116, 139);
+  doc.text(limpiarTextoPDF(subtituloDerecha), x + width - 3.5, y + 5.5, {
+    align: 'right',
+  });
+
+  const barX = x + 3.5;
+  const barY = y + 8.8;
+  const barW = width - 7;
+  const barH = 4.6;
+  const total = segmentos.reduce((acc, s) => acc + s.valor, 0);
+
+  doc.setFillColor(226, 232, 240);
+  doc.roundedRect(barX, barY, barW, barH, 1, 1, 'F');
+
+  if (total > 0) {
+    let curX = barX;
+    segmentos.forEach((seg, idx) => {
+      if (seg.valor <= 0) return;
+      const segW =
+        idx === segmentos.length - 1
+          ? Math.max(1.2, barX + barW - curX)
+          : (seg.valor / total) * barW;
+      doc.setFillColor(seg.color[0], seg.color[1], seg.color[2]);
+      doc.rect(curX, barY, segW, barH, 'F');
+      curX += segW;
+    });
+  }
+
+  // Leyenda en columnas debajo de la barra
+  const colW = barW / segmentos.length;
+  segmentos.forEach((seg, idx) => {
+    const lx = barX + idx * colW;
+    const ly = y + 18.2;
+    const pct = total > 0 ? Math.round((seg.valor / total) * 100) : 0;
+
+    doc.setFillColor(seg.color[0], seg.color[1], seg.color[2]);
+    doc.roundedRect(lx, ly - 2.3, 2.5, 2.5, 0.4, 0.4, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.9);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      limpiarTextoPDF(`${seg.etiqueta}: ${seg.valor} (${pct}%)`),
+      lx + 3.6,
+      ly
+    );
+
+    if (seg.detalle) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.4);
+      doc.setTextColor(100, 116, 139);
+      doc.text(limpiarTextoPDF(seg.detalle), lx + 3.6, ly + 3.8);
+    }
+  });
+
+  return cardH;
+}
+
+/**
+ * Agrupa los relevos por código y motivo de ausencia para graficarlos en ambos PDF.
+ */
+function agruparMotivosParaGrafica(
+  relevos: Relevo[],
+  motivosPersonalizados: MotivoPersonalizado[] = []
+) {
+  const mapa = new Map<
+    string,
+    { codigo: string; motivo: string; cantidad: number; horas: number }
+  >();
+
+  for (const r of relevos) {
+    const codigo = obtenerCodigoMotivo(r.motivo, motivosPersonalizados, r.motivoCodigo);
+    const key = `${codigo}|${r.motivo}`;
+    const dur = calcularDuracionHoras(r.horaInicio, r.horaFin);
+    const actual = mapa.get(key) || {
+      codigo,
+      motivo: r.motivo,
+      cantidad: 0,
+      horas: 0,
+    };
+    actual.cantidad += 1;
+    actual.horas = Math.round((actual.horas + dur) * 100) / 100;
+    mapa.set(key, actual);
+  }
+
+  return Array.from(mapa.values()).sort((a, b) => {
+    if (b.cantidad !== a.cantidad) return b.cantidad - a.cantidad;
+    return b.horas - a.horas;
+  });
+}
+
+/**
+ * Dibuja la gráfica de barras horizontales de motivos de ausencia registrados.
+ */
+function dibujarGraficaMotivosPDF(
+  doc: jsPDF,
+  margin: number,
+  contentWidth: number,
+  yInicial: number,
+  titulo: string,
+  relevos: Relevo[],
+  motivosPersonalizados: MotivoPersonalizado[],
+  asegurarEspacio: (alturaNecesaria: number) => void,
+  getY: () => number,
+  setY: (nuevoY: number) => void
+): void {
+  const motivos = agruparMotivosParaGrafica(relevos, motivosPersonalizados);
+  if (motivos.length === 0) return;
+
+  setY(yInicial);
+  asegurarEspacio(22);
+
+  let y = getY();
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text(limpiarTextoPDF(titulo), margin, y);
+  y += 4.5;
+
+  const maxCant = Math.max(1, ...motivos.map((m) => m.cantidad));
+  const labelW = 64;
+  const barX = margin + labelW + 3;
+  const barMaxW = contentWidth - labelW - 34;
+
+  motivos.forEach((m, idx) => {
+    setY(y);
+    asegurarEspacio(7.5);
+    y = getY();
+
+    if (idx % 2 === 0) {
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(margin, y - 0.5, contentWidth, 6.2, 0.8, 0.8, 'F');
+    }
+
+    // Código corto destacado
+    doc.setFillColor(255, 237, 213);
+    doc.roundedRect(margin + 1.5, y + 0.6, 13.5, 4, 0.8, 0.8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.2);
+    doc.setTextColor(194, 65, 12);
+    doc.text(limpiarTextoPDF(m.codigo).slice(0, 7), margin + 8.25, y + 3.4, {
+      align: 'center',
+    });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    doc.setTextColor(15, 23, 42);
+    doc.text(limpiarTextoPDF(m.motivo).slice(0, 27), margin + 17, y + 3.6);
+
+    // Pista de barra y barra proporcional
+    doc.setFillColor(226, 232, 240);
+    doc.roundedRect(barX, y + 0.8, barMaxW, 3.8, 0.9, 0.9, 'F');
+
+    const bw = Math.max(3.5, (m.cantidad / maxCant) * barMaxW);
+    if (idx === 0) doc.setFillColor(240, 78, 42);
+    else doc.setFillColor(15, 23, 42);
+    doc.roundedRect(barX, y + 0.8, bw, 3.8, 0.9, 0.9, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.3);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `${m.cantidad} (${formatearHoras(m.horas)})`,
+      margin + contentWidth - 2,
+      y + 3.6,
+      { align: 'right' }
+    );
+
+    y += 6.8;
+  });
+
+  setY(y + 3);
+}
+
+/**
+ * Dibuja una gráfica de barras apiladas horizontales por presentador según la tabla de soportes.
+ */
+function dibujarGraficaBarrasSoportePresentadores(
+  doc: jsPDF,
+  margin: number,
+  contentWidth: number,
+  titulo: string,
+  filas: ResumenNominaPresentador[],
+  asegurarEspacio: (alturaNecesaria: number) => void,
+  getY: () => number,
+  setY: (nuevoY: number) => void
+): void {
+  if (filas.length === 0) return;
+
+  asegurarEspacio(24);
+  let y = getY();
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text(limpiarTextoPDF(titulo), margin, y);
+
+  // Leyenda superior derecha
+  const legendItems: { label: string; color: readonly [number, number, number] }[] = [
+    { label: 'Con soporte', color: [5, 150, 105] },
+    { label: 'Sin soporte', color: [220, 38, 38] },
+    { label: 'Pendiente', color: [217, 119, 6] },
+  ];
+  let lx = margin + contentWidth;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  for (let i = legendItems.length - 1; i >= 0; i--) {
+    const item = legendItems[i];
+    const tw = doc.getTextWidth(item.label);
+    lx -= tw;
+    doc.setTextColor(71, 85, 105);
+    doc.text(item.label, lx, y);
+    lx -= 3.8;
+    doc.setFillColor(item.color[0], item.color[1], item.color[2]);
+    doc.roundedRect(lx, y - 2.4, 2.6, 2.6, 0.4, 0.4, 'F');
+    lx -= 4.5;
+  }
+
+  y += 5;
+
+  const maxAus = Math.max(1, ...filas.map((f) => f.totalAusencias));
+  const nameW = 46;
+  const barX = margin + nameW + 3;
+  const barMaxW = contentWidth - nameW - 36;
+
+  filas.forEach((row, idx) => {
+    setY(y);
+    asegurarEspacio(7.2);
+    y = getY();
+
+    if (idx % 2 === 0) {
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(margin, y - 0.5, contentWidth, 6, 0.8, 0.8, 'F');
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(limpiarTextoPDF(row.titularNombre).slice(0, 24), margin + 1.5, y + 3.5);
+
+    doc.setFillColor(226, 232, 240);
+    doc.roundedRect(barX, y + 0.7, barMaxW, 3.8, 0.8, 0.8, 'F');
+
+    const totalW = Math.max(3, (row.totalAusencias / maxAus) * barMaxW);
+    let curX = barX;
+    const wSi =
+      row.totalAusencias > 0 ? (row.ausenciasRemuneradas / row.totalAusencias) * totalW : 0;
+    const wNo =
+      row.totalAusencias > 0 ? (row.ausenciasNoRemuneradas / row.totalAusencias) * totalW : 0;
+    const wPen =
+      row.totalAusencias > 0
+        ? (row.ausenciasPendientesSoporte / row.totalAusencias) * totalW
+        : 0;
+
+    if (wSi > 0) {
+      doc.setFillColor(5, 150, 105);
+      doc.rect(curX, y + 0.7, wSi, 3.8, 'F');
+      curX += wSi;
+    }
+    if (wNo > 0) {
+      doc.setFillColor(220, 38, 38);
+      doc.rect(curX, y + 0.7, wNo, 3.8, 'F');
+      curX += wNo;
+    }
+    if (wPen > 0) {
+      doc.setFillColor(217, 119, 6);
+      doc.rect(curX, y + 0.7, wPen, 3.8, 'F');
+    }
+
+    const totalHoras =
+      Math.round(
+        (row.horasRemuneradas + row.horasNoRemuneradas + row.horasPendientesSoporte) * 100
+      ) / 100;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `${row.totalAusencias} aus. (${formatearHoras(totalHoras)})`,
+      margin + contentWidth - 1.5,
+      y + 3.5,
+      { align: 'right' }
+    );
+
+    y += 6.6;
+  });
+
+  setY(y + 4);
+}
+
+/**
+ * Genera y descarga el reporte operativo general o de un presentador específico en PDF.
  */
 export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void {
   const doc = new jsPDF({
@@ -110,12 +450,15 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
     }
   };
 
+  const filtro = datos.presentadorFiltro || null;
+  const bannerH = filtro ? 32 : 27;
+
   // --- Encabezado institucional Onda Viva ---
   doc.setFillColor(11, 17, 32);
-  doc.roundedRect(margin, y, contentWidth, 27, 2, 2, 'F');
+  doc.roundedRect(margin, y, contentWidth, bannerH, 2, 2, 'F');
 
   doc.setFillColor(240, 78, 42);
-  doc.rect(margin, y + 25, contentWidth, 2, 'F');
+  doc.rect(margin, y + bannerH - 2, contentWidth, 2, 'F');
 
   doc.setTextColor(251, 146, 60);
   doc.setFont('helvetica', 'bold');
@@ -123,18 +466,18 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   doc.text('ONDA VIVA  |  EMISORA DIGITAL JUVENIL', margin + 5, y + 7);
 
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(15);
+  doc.setFontSize(14.5);
   doc.text(
     limpiarTextoPDF(
       `Informe ${ETIQUETA_PERIODO[datos.periodoTipo]} de Relevos - ${datos.periodoTitulo}`
     ).slice(0, 62),
     margin + 5,
-    y + 15
+    y + 14.5
   );
 
   doc.setTextColor(203, 213, 225);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.3);
+  doc.setFontSize(8.2);
   doc.text(
     limpiarTextoPDF(
       `Coordinador/a: ${datos.coordinadoraNombre}   |   Emitido: ${formatearFechaCorta(
@@ -142,10 +485,26 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
       )}`
     ),
     margin + 5,
-    y + 21.5
+    y + 20.8
   );
 
-  y += 33;
+  if (filtro) {
+    const idFiltro = obtenerNumeroIdentificacionPresentador(
+      filtro.id,
+      datos.presentadores,
+      filtro.nombre
+    );
+    doc.setTextColor(253, 186, 116);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.text(
+      limpiarTextoPDF(`Informe individual: ${filtro.nombre} (ID: ${idFiltro})`),
+      margin + 5,
+      y + 26.5
+    );
+  }
+
+  y += bannerH + 6;
 
   // --- Bloque 1: KPIs operativos ---
   const kpiW = (contentWidth - 12) / 5;
@@ -233,15 +592,97 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   doc.setFontSize(6.7);
   doc.text('Documentación por entregar.', margin + (thirdW + 3) * 2 + 2.5, y + 11);
 
-  y += 20;
+  y += 18;
+
+  // --- Bloque 1b: Gráficas comparativas de Cobertura y Soportes ---
+  if (datos.resumen.total > 0) {
+    asegurarEspacio(30);
+    const halfW = (contentWidth - 4) / 2;
+    dibujarTarjetaBarraProporcional(
+      doc,
+      margin,
+      y,
+      halfW,
+      'Estado de cobertura',
+      `${datos.resumen.total} turno(s)`,
+      [
+        {
+          etiqueta: 'Cubiertos',
+          valor: datos.resumen.cubiertos,
+          detalle: formatearHoras(datos.resumen.horasTotales),
+          color: [5, 150, 105],
+        },
+        {
+          etiqueta: 'Pend.',
+          valor: datos.resumen.pendientes,
+          color: [245, 158, 11],
+        },
+        {
+          etiqueta: 'Sin cubrir',
+          valor: datos.resumen.sinCubrir,
+          color: [234, 88, 12],
+        },
+      ]
+    );
+    dibujarTarjetaBarraProporcional(
+      doc,
+      margin + halfW + 4,
+      y,
+      halfW,
+      'Soporte documental',
+      `${datos.resumen.total} registro(s)`,
+      [
+        {
+          etiqueta: 'Sí',
+          valor: datos.resumen.remunerados,
+          detalle: formatearHoras(datos.resumen.horasRemuneradas),
+          color: [5, 150, 105],
+        },
+        {
+          etiqueta: 'No',
+          valor: datos.resumen.noRemunerados,
+          detalle: formatearHoras(datos.resumen.horasNoRemuneradas),
+          color: [220, 38, 38],
+        },
+        {
+          etiqueta: 'Pend.',
+          valor: datos.resumen.pendientesSoporte,
+          detalle: formatearHoras(datos.resumen.horasPendientesSoporte),
+          color: [217, 119, 6],
+        },
+      ]
+    );
+    y += 31;
+  }
 
   // --- Bloque 2: Gráfica de barras del desglose del periodo ---
-  if (datos.desgloseGrafica.length > 0) {
-    asegurarEspacio(46);
+  if (datos.desgloseGrafica.length > 0 && datos.resumen.total > 0) {
+    asegurarEspacio(48);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
+    doc.setFontSize(10.2);
     doc.setTextColor(15, 23, 42);
     doc.text(limpiarTextoPDF(datos.tituloDesglose), margin, y);
+
+    // Leyenda derecha
+    const legendItems: { label: string; color: readonly [number, number, number] }[] = [
+      { label: 'Cubiertos', color: [15, 23, 42] },
+      { label: 'Pendientes', color: [251, 191, 36] },
+      { label: 'Sin cubrir', color: [234, 88, 12] },
+    ];
+    let lx = margin + contentWidth;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    for (let i = legendItems.length - 1; i >= 0; i--) {
+      const item = legendItems[i];
+      lx -= doc.getTextWidth(item.label);
+      doc.setTextColor(71, 85, 105);
+      doc.text(item.label, lx, y);
+      lx -= 3.6;
+      doc.setFillColor(item.color[0], item.color[1], item.color[2]);
+      doc.roundedRect(lx, y - 2.3, 2.5, 2.5, 0.4, 0.4, 'F');
+      lx -= 4.5;
+    }
+
     y += 4;
 
     const maxBar = Math.max(1, ...datos.desgloseGrafica.map((s) => s.total));
@@ -250,7 +691,11 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
     const step = (contentWidth - 8) / count;
     const bw = Math.min(12, Math.max(5, step * 0.55));
 
-    doc.setDrawColor(226, 232, 240);
+    // Líneas guía horizontales
+    doc.setDrawColor(241, 245, 249);
+    doc.line(margin, y + chartH * 0.35, margin + contentWidth, y + chartH * 0.35);
+    doc.line(margin, y + chartH * 0.68, margin + contentWidth, y + chartH * 0.68);
+    doc.setDrawColor(203, 213, 225);
     doc.line(margin, y + chartH, margin + contentWidth, y + chartH);
 
     datos.desgloseGrafica.forEach((item, idx) => {
@@ -301,39 +746,61 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   // --- Bloque 2b: Top presentadores con más horas cubiertas ---
   const topHoras = datos.resumenPresentadores
     .filter((p) => p.horasCubiertas > 0)
-    .slice(0, 5);
+    .slice(0, 6);
   if (topHoras.length > 0) {
     asegurarEspacio(topHoras.length * 7 + 14);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
+    doc.setFontSize(10.2);
     doc.setTextColor(15, 23, 42);
     doc.text('Presentadores con más horas cubiertas', margin, y);
     y += 5;
 
     const maxH = Math.max(1, ...topHoras.map((p) => p.horasCubiertas));
-    topHoras.forEach((item) => {
-      const barMaxW = 88;
+    topHoras.forEach((item, idx) => {
+      if (idx % 2 === 0) {
+        doc.setFillColor(248, 250, 252);
+        doc.roundedRect(margin, y - 0.5, contentWidth, 5.8, 0.8, 0.8, 'F');
+      }
+      const barMaxW = 86;
       const bw = Math.max(4, (item.horasCubiertas / maxH) * barMaxW);
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
+      doc.setFontSize(7.8);
       doc.setTextColor(15, 23, 42);
-      doc.text(limpiarTextoPDF(item.presentador.nombre), margin, y + 3.5);
+      doc.text(limpiarTextoPDF(item.presentador.nombre).slice(0, 26), margin + 1.5, y + 3.5);
 
-      doc.setFillColor(241, 245, 249);
-      doc.roundedRect(margin + 50, y, barMaxW, 4.2, 1, 1, 'F');
+      doc.setFillColor(226, 232, 240);
+      doc.roundedRect(margin + 52, y + 0.5, barMaxW, 4, 1, 1, 'F');
       doc.setFillColor(240, 78, 42);
-      doc.roundedRect(margin + 50, y, bw, 4.2, 1, 1, 'F');
+      doc.roundedRect(margin + 52, y + 0.5, bw, 4, 1, 1, 'F');
 
       doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
       doc.text(
-        `${formatearHoras(item.horasCubiertas)} (${item.relevosHechos})`,
-        margin + 142,
-        y + 3.5
+        `${formatearHoras(item.horasCubiertas)} (${item.relevosHechos} rel.)`,
+        margin + contentWidth - 1.5,
+        y + 3.5,
+        { align: 'right' }
       );
       y += 6.5;
     });
-    y += 5;
+    y += 4;
   }
+
+  // --- Bloque 2c: Gráfica de motivos de ausencia ---
+  dibujarGraficaMotivosPDF(
+    doc,
+    margin,
+    contentWidth,
+    y,
+    'Gráfica: Motivos de ausencia registrados',
+    datos.relevosPeriodo,
+    datos.motivosPersonalizados || [],
+    asegurarEspacio,
+    () => y,
+    (nuevoY) => {
+      y = nuevoY;
+    }
+  );
 
   // --- Bloque 3: Tabla de horas cubiertas y relevos por presentador ---
   asegurarEspacio(24);
@@ -444,7 +911,26 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
       y += 6.5;
     });
     y += 6;
+
+    // Gráfica apilada que acompaña la tabla de Consolidado de ausencias y soportes
+    if (datos.resumenNomina.length > 1 || (datos.resumenNomina[0]?.totalAusencias ?? 0) > 0) {
+      dibujarGraficaBarrasSoportePresentadores(
+        doc,
+        margin,
+        contentWidth,
+        'Gráfica: Ausencias y soportes por presentador',
+        datos.resumenNomina.slice(0, 12),
+        asegurarEspacio,
+        () => y,
+        (nuevoY) => {
+          y = nuevoY;
+        }
+      );
+    }
   }
+
+  const programasSinResolverOrdenados = ordenarRelevosCronologico(datos.programasSinResolver);
+  const relevosDetalleOrdenados = ordenarRelevosCronologico(datos.relevosPeriodo);
 
   // --- Bloque 5: Programas pendientes o sin cubrir ---
   asegurarEspacio(20);
@@ -454,14 +940,14 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   doc.text('Programas pendientes o sin cubrir', margin, y);
   y += 5;
 
-  if (datos.programasSinResolver.length === 0) {
+  if (programasSinResolverOrdenados.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(4, 120, 87);
     doc.text('Todos los programas registrados en este periodo quedaron cubiertos.', margin, y + 2);
     y += 8;
   } else {
-    datos.programasSinResolver.forEach((r) => {
+    programasSinResolverOrdenados.forEach((r) => {
       asegurarEspacio(7);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
@@ -490,7 +976,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   );
   y += 4;
 
-  if (datos.relevosPeriodo.length === 0) {
+  if (relevosDetalleOrdenados.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
@@ -514,7 +1000,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
 
     dibujarCabeceraDetalle();
 
-    datos.relevosPeriodo.forEach((r, idx) => {
+    relevosDetalleOrdenados.forEach((r, idx) => {
       if (y + 8 > pageHeight - 16) {
         doc.addPage();
         y = margin;
@@ -582,11 +1068,14 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
     );
   }
 
-  doc.save(`onda-viva-reporte-${datos.periodoTipo}-${datos.archivoSlug}.pdf`);
+  const sufijoArchivo = filtro ? `-${slugificarNombre(filtro.nombre)}` : '';
+  doc.save(
+    `onda-viva-reporte-${datos.periodoTipo}-${datos.archivoSlug}${sufijoArchivo}.pdf`
+  );
 }
 
 /**
- * Genera y descarga el Informe Exclusivo para Recursos Humanos (Evaluación de Nómina).
+ * Genera y descarga el Informe Exclusivo para Recursos Humanos en PDF (general o de un presentador).
  */
 export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): void {
   const doc = new jsPDF({
@@ -609,11 +1098,14 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
     }
   };
 
-  // --- Encabezado RR. HH. (sin título de Evaluación de Ausencias ni criterio ni tarjetas KPI) ---
+  const filtro = datos.presentadorFiltro || null;
+  const bannerH = filtro ? 26.5 : 21;
+
+  // --- Encabezado RR. HH. ---
   doc.setFillColor(11, 17, 32);
-  doc.roundedRect(margin, y, contentWidth, 21, 2, 2, 'F');
+  doc.roundedRect(margin, y, contentWidth, bannerH, 2, 2, 'F');
   doc.setFillColor(240, 78, 42);
-  doc.rect(margin, y + 19, contentWidth, 2, 'F');
+  doc.rect(margin, y + bannerH - 2, contentWidth, 2, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
@@ -630,17 +1122,75 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
       }   |   Emitido: ${formatearFechaCorta(toISODateLocal(new Date()))}`
     ),
     margin + 5,
-    y + 15
+    y + 14.5
   );
 
-  y += 27;
+  if (filtro) {
+    const idFiltro = obtenerNumeroIdentificacionPresentador(
+      filtro.id,
+      datos.presentadores,
+      filtro.nombre
+    );
+    doc.setTextColor(253, 186, 116);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.text(
+      limpiarTextoPDF(`Presentador seleccionado: ${filtro.nombre} (ID: ${idFiltro})`),
+      margin + 5,
+      y + 20.5
+    );
+  }
 
-  // --- Tabla 1: Consolidado por presentador ---
+  y += bannerH + 5;
+
+  // --- Gráfica 1: Resumen visual de soportes documentales ---
+  if (datos.relevosPeriodo.length > 0) {
+    asegurarEspacio(29);
+    const horasTotalesAusencias =
+      Math.round(
+        (datos.resumen.horasRemuneradas +
+          datos.resumen.horasNoRemuneradas +
+          datos.resumen.horasPendientesSoporte) *
+          100
+      ) / 100;
+
+    dibujarTarjetaBarraProporcional(
+      doc,
+      margin,
+      y,
+      contentWidth,
+      'Distribución documental de ausencias',
+      `${datos.relevosPeriodo.length} ausencia(s) · ${formatearHoras(horasTotalesAusencias)}`,
+      [
+        {
+          etiqueta: 'Con soporte (Sí)',
+          valor: datos.resumen.remunerados,
+          detalle: `${formatearHoras(datos.resumen.horasRemuneradas)}`,
+          color: [5, 150, 105],
+        },
+        {
+          etiqueta: 'Sin soporte (No)',
+          valor: datos.resumen.noRemunerados,
+          detalle: `${formatearHoras(datos.resumen.horasNoRemuneradas)}`,
+          color: [220, 38, 38],
+        },
+        {
+          etiqueta: 'Pendiente',
+          valor: datos.resumen.pendientesSoporte,
+          detalle: `${formatearHoras(datos.resumen.horasPendientesSoporte)}`,
+          color: [217, 119, 6],
+        },
+      ]
+    );
+    y += 31;
+  }
+
+  // --- Tabla 1: Consolidado general ---
   asegurarEspacio(24);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Consolidado por presentador', margin, y);
+  doc.text('Consolidado general', margin, y);
   y += 4;
 
   if (datos.resumenNomina.length === 0) {
@@ -709,18 +1259,33 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
       );
       y += 6.8;
     });
-    y += 8;
+    y += 7;
+
+    // --- Gráfica 2: Consolidado general en barras apiladas ---
+    dibujarGraficaBarrasSoportePresentadores(
+      doc,
+      margin,
+      contentWidth,
+      'Gráfica: Consolidado general de soportes por presentador',
+      datos.resumenNomina,
+      asegurarEspacio,
+      () => y,
+      (nuevoY) => {
+        y = nuevoY;
+      }
+    );
   }
 
-  // --- Tabla 2: Detalle de ausencias (combinando Con soporte, Sin soporte y Pendiente) ---
+  // --- Tabla 2: Detalles de ausencia por presentador ---
+  const ausenciasOrdenadas = ordenarRelevosCronologico(datos.relevosPeriodo);
   asegurarEspacio(22);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Detalle de ausencias', margin, y);
+  doc.text('Detalles de ausencia por presentador', margin, y);
   y += 4;
 
-  if (datos.relevosPeriodo.length === 0) {
+  if (ausenciasOrdenadas.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
@@ -744,7 +1309,7 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
     };
 
     cabeceraDetalle();
-    datos.relevosPeriodo.forEach((r, idx) => {
+    ausenciasOrdenadas.forEach((r, idx) => {
       if (y + 8 > pageHeight - 18) {
         doc.addPage();
         y = margin;
@@ -783,7 +1348,9 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
         y + 4.7
       );
       doc.text(
-        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo)} ${r.motivo}`).slice(0, 17),
+        limpiarTextoPDF(
+          `${obtenerCodigoMotivo(r.motivo, datos.motivosPersonalizados || [], r.motivoCodigo)} ${r.motivo}`
+        ).slice(0, 17),
         margin + 135,
         y + 4.7
       );
@@ -794,11 +1361,29 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
       doc.text(textoSoporte, margin + 165, y + 4.7);
       y += 7;
     });
+
+    y += 7;
+
+    // --- Gráfica 3: Motivos de ausencia registrados ---
+    dibujarGraficaMotivosPDF(
+      doc,
+      margin,
+      contentWidth,
+      y,
+      'Gráfica: Motivos de ausencia registrados',
+      datos.relevosPeriodo,
+      datos.motivosPersonalizados || [],
+      asegurarEspacio,
+      () => y,
+      (nuevoY) => {
+        y = nuevoY;
+      }
+    );
   }
 
   // Espacio para firmas de validación
   asegurarEspacio(26);
-  y += 10;
+  y += 8;
   doc.setDrawColor(148, 163, 184);
   doc.line(margin, y + 8, margin + 75, y + 8);
   doc.line(margin + 105, y + 8, margin + contentWidth, y + 8);
@@ -816,12 +1401,15 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
     doc.setFontSize(7.5);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      `Onda Viva - Informe RR. HH. Nómina   |   Página ${p} de ${totalPaginas}`,
+      `Onda Viva - Informe RR. HH.   |   Página ${p} de ${totalPaginas}`,
       pageWidth / 2,
       pageHeight - 7,
       { align: 'center' }
     );
   }
 
-  doc.save(`onda-viva-rrhh-nomina-${datos.periodoTipo}-${datos.archivoSlug}.pdf`);
+  const sufijoArchivo = filtro ? `-${slugificarNombre(filtro.nombre)}` : '';
+  doc.save(
+    `onda-viva-rrhh-${datos.periodoTipo}-${datos.archivoSlug}${sufijoArchivo}.pdf`
+  );
 }

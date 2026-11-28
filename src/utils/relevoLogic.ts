@@ -48,6 +48,19 @@ export function ordenarRelevosRecientePrimero(relevos: Relevo[]): Relevo[] {
   });
 }
 
+/** Ordena los relevos cronológicamente de menor a mayor (fecha asc, horaInicio asc) */
+export function ordenarRelevosCronologico(relevos: Relevo[]): Relevo[] {
+  return [...relevos].sort((a, b) => {
+    if (a.fecha !== b.fecha) {
+      return a.fecha.localeCompare(b.fecha);
+    }
+    if (a.horaInicio !== b.horaInicio) {
+      return a.horaInicio.localeCompare(b.horaInicio);
+    }
+    return a.creadoEn.localeCompare(b.creadoEn);
+  });
+}
+
 /** Cuenta cuántos relevos cubiertos ha realizado un presentador en la semana de una fecha dada */
 export function contarRelevosEnSemana(
   relevos: Relevo[],
@@ -464,11 +477,11 @@ export function soporteATipoRemuneracion(soporte: EstadoSoporte): TipoRemuneraci
   return 'Pendiente';
 }
 
-/** Etiqueta clara en español para mostrar el estado de soporte y si se paga */
+/** Etiqueta clara en español para mostrar el estado de entrega del soporte documental */
 export function etiquetaSoportePago(soporte: EstadoSoporte): string {
-  if (soporte === 'Si') return 'Sí tiene soporte · Se paga';
-  if (soporte === 'No') return 'Sin soporte · No se paga';
-  return 'Soporte pendiente · Pago por revisar';
+  if (soporte === 'Si') return 'Presenta soporte';
+  if (soporte === 'No') return 'No presenta soporte';
+  return 'Pendiente por entregar soporte';
 }
 
 /**

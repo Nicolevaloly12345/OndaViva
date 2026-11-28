@@ -19,6 +19,7 @@ import {
 import {
   calcularEstadisticasPresentadores,
   MAX_RELEVOS_POR_SEMANA,
+  obtenerNumeroIdentificacionPresentador,
   obtenerTodosTitularesPrograma,
 } from '../utils/relevoLogic';
 
@@ -35,12 +36,12 @@ interface PresentadoresStatsViewProps {
   onSolicitarEliminarPrograma: (programa: Programa) => void;
 }
 
-/** Subpestañas disponibles dentro de Equipo y Equidad */
+/** Subpestañas disponibles dentro de Equipo y Catálogo */
 type SubTab = 'equidad' | 'presentadores' | 'programas';
 
 /**
- * Vista de Equipo y Equidad:
- * - Muestra contadores de relevos hechos, recibidos, horas y saldo de equidad
+ * Vista de Equipo y Catálogo:
+ * - Muestra contadores de relevos hechos, recibidos y horas cubiertas
  * - Controla visualmente la regla de descanso (máximo 3 relevos por semana)
  * - Permite agregar, editar y eliminar presentadores y programas sin tocar el código
  */
@@ -57,8 +58,9 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<SubTab>('equidad');
   const [busqueda, setBusqueda] = useState('');
+  const [busquedaPresentadores, setBusquedaPresentadores] = useState('');
   const [filtroDescanso, setFiltroDescanso] = useState<'todos' | 'disponibles' | 'descanso'>('todos');
-  const [orden, setOrden] = useState<'hechos' | 'equidadDesc' | 'equidadAsc' | 'nombre'>('hechos');
+  const [orden, setOrden] = useState<'hechos' | 'horas' | 'nombre'>('hechos');
 
   // Estados para formulario de Presentador (Nivel 2)
   const [editPresId, setEditPresId] = useState<string | null>(null);
@@ -113,27 +115,20 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     return { trabajando, totalActivos: activos.length };
   }, [presentadores, programasPorTitular, relevos]);
 
-  // Líderes de saldo de equidad (Nivel 3)
-  const { mayorAporte, mayorDeficit } = useMemo(() => {
-    if (estadisticas.length === 0) return { mayorAporte: null, mayorDeficit: null };
-    const ordenados = [...estadisticas].sort((a, b) => {
-      if (b.saldoEquidad !== a.saldoEquidad) return b.saldoEquidad - a.saldoEquidad;
-      return b.horasCubiertas - a.horasCubiertas;
-    });
-    return {
-      mayorAporte: ordenados[0],
-      mayorDeficit: ordenados[ordenados.length - 1],
-    };
-  }, [estadisticas]);
-
   // Aplica filtros de búsqueda y estado de descanso semanal junto con el orden elegido
   const statsFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     const lista = estadisticas.filter((s) => {
+      const numId = obtenerNumeroIdentificacionPresentador(
+        s.presentador.id,
+        presentadores,
+        s.presentador.nombre
+      );
       const coincideTexto =
         !q ||
         s.presentador.nombre.toLowerCase().includes(q) ||
-        s.presentador.especialidad.toLowerCase().includes(q);
+        s.presentador.especialidad.toLowerCase().includes(q) ||
+        numId.includes(q);
       if (!coincideTexto) return false;
       if (filtroDescanso === 'descanso') {
         return s.relevosSemanaActual >= MAX_RELEVOS_POR_SEMANA;
@@ -149,15 +144,27 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
         if (b.relevosHechos !== a.relevosHechos) return b.relevosHechos - a.relevosHechos;
         return b.horasCubiertas - a.horasCubiertas;
       }
-      if (orden === 'equidadDesc') {
-        return b.saldoEquidad - a.saldoEquidad;
-      }
-      if (orden === 'equidadAsc') {
-        return a.saldoEquidad - b.saldoEquidad;
+      if (orden === 'horas') {
+        if (b.horasCubiertas !== a.horasCubiertas) return b.horasCubiertas - a.horasCubiertas;
+        return b.relevosHechos - a.relevosHechos;
       }
       return a.presentador.nombre.localeCompare(b.presentador.nombre);
     });
-  }, [estadisticas, busqueda, filtroDescanso, orden]);
+  }, [estadisticas, presentadores, busqueda, filtroDescanso, orden]);
+
+  // Lista filtrada de presentadores para el catálogo de administración
+  const presentadoresFiltrados = useMemo(() => {
+    const q = busquedaPresentadores.trim().toLowerCase();
+    if (!q) return presentadores;
+    return presentadores.filter((p) => {
+      const numId = obtenerNumeroIdentificacionPresentador(p.id, presentadores, p.nombre);
+      return (
+        p.nombre.toLowerCase().includes(q) ||
+        p.especialidad.toLowerCase().includes(q) ||
+        numId.includes(q)
+      );
+    });
+  }, [presentadores, busquedaPresentadores]);
 
   /** Guarda un presentador nuevo o actualiza el que se encuentra en edición */
   const handleSubmitPresentador = (e: React.FormEvent) => {
@@ -262,7 +269,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Contadores y Equidad
+            Contadores del Equipo
           </button>
           <button
             type="button"
@@ -303,62 +310,9 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
         </div>
       </div>
 
-      {/* SUBVISTA 1: CONTADORES Y SALDO DE EQUIDAD (Nivel 1 #7 + Nivel 3 #3) */}
+      {/* SUBVISTA 1: CONTADORES DEL EQUIPO */}
       {subTab === 'equidad' && (
         <div className="space-y-4">
-          {/* Tarjetas destacadas de equidad */}
-          {mayorAporte && mayorDeficit && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                  Mayor aporte de equipo (saldo positivo)
-                </p>
-                <div className="mt-2 flex items-baseline justify-between gap-4">
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900">
-                      {mayorAporte.presentador.nombre}
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Ha cubierto {mayorAporte.relevosHechos} relevo(s) y lo han relevado{' '}
-                      {mayorAporte.vecesRelevado} vez/veces.
-                    </p>
-                  </div>
-                  <span className="font-mono-num text-2xl font-bold text-emerald-700">
-                    {mayorAporte.saldoEquidad > 0
-                      ? `+${mayorAporte.saldoEquidad}`
-                      : mayorAporte.saldoEquidad}
-                  </span>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-orange-600">
-                  Quien más relevos ha recibido (saldo menor)
-                </p>
-                <div className="mt-2 flex items-baseline justify-between gap-4">
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900">
-                      {mayorDeficit.presentador.nombre}
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Lo han relevado {mayorDeficit.vecesRelevado} vez/veces y ha cubierto{' '}
-                      {mayorDeficit.relevosHechos} relevo(s).
-                    </p>
-                  </div>
-                  <span
-                    className={`font-mono-num text-2xl font-bold ${
-                      mayorDeficit.saldoEquidad < 0 ? 'text-orange-600' : 'text-slate-800'
-                    }`}
-                  >
-                    {mayorDeficit.saldoEquidad > 0
-                      ? `+${mayorDeficit.saldoEquidad}`
-                      : mayorDeficit.saldoEquidad}
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Barra de filtro y orden */}
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-3 flex-1">
@@ -419,8 +373,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                 className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-[#F04E2A] focus:outline-none"
               >
                 <option value="hechos">Más relevos cubiertos</option>
-                <option value="equidadDesc">Mayor saldo de equidad</option>
-                <option value="equidadAsc">Menor saldo de equidad</option>
+                <option value="horas">Más horas cubiertas</option>
                 <option value="nombre">Orden alfabético (A–Z)</option>
               </select>
             </div>
@@ -438,7 +391,6 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                     <th className="px-4 py-3 text-right">Horas cubiertas</th>
                     <th className="px-4 py-3 text-right">Veces relevado</th>
                     <th className="px-4 py-3 text-right">Esta semana</th>
-                    <th className="px-4 py-3 text-right">Saldo equidad</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -457,7 +409,14 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                             )}
                           </div>
                           <div className="text-xs text-slate-500">
-                            {st.presentador.especialidad}
+                            {st.presentador.especialidad} · ID:{' '}
+                            <span className="font-mono-num font-medium text-slate-600">
+                              {obtenerNumeroIdentificacionPresentador(
+                                st.presentador.id,
+                                presentadores,
+                                st.presentador.nombre
+                              )}
+                            </span>
                           </div>
                         </td>
                         <td className="px-4 py-3 text-xs">
@@ -531,19 +490,6 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
                               : `${st.relevosSemanaActual}/${MAX_RELEVOS_POR_SEMANA}`}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono-num font-bold">
-                          <span
-                            className={
-                              st.saldoEquidad > 0
-                                ? 'text-emerald-700'
-                                : st.saldoEquidad < 0
-                                ? 'text-orange-600'
-                                : 'text-slate-500'
-                            }
-                          >
-                            {st.saldoEquidad > 0 ? `+${st.saldoEquidad}` : st.saldoEquidad}
-                          </span>
-                        </td>
                       </tr>
                     );
                   })}
@@ -597,6 +543,19 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
               />
             </div>
 
+            {editPresId && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                <span className="text-slate-500">Número de identificación: </span>
+                <span className="font-mono-num font-bold text-slate-900">
+                  {obtenerNumeroIdentificacionPresentador(
+                    editPresId,
+                    presentadores,
+                    presNombre
+                  )}
+                </span>
+              </div>
+            )}
+
             <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
@@ -632,49 +591,76 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
           </form>
 
           <div className="lg:col-span-2 overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
               <span className="text-xs font-semibold text-slate-700 flex items-center gap-2">
                 <Users className="h-4 w-4 text-slate-500" />
-                Lista oficial del equipo ({presentadores.length})
+                Lista oficial del equipo ({presentadoresFiltrados.length})
               </span>
+              <div className="relative min-w-[200px] flex-1 max-w-xs">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={busquedaPresentadores}
+                  onChange={(e) => setBusquedaPresentadores(e.target.value)}
+                  placeholder="Buscar por nombre o identificación..."
+                  className="w-full min-h-[34px] rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 py-1 text-xs text-slate-900 focus:border-[#F04E2A] focus:outline-none"
+                />
+              </div>
             </div>
             <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
-              {presentadores.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">
-                      {p.nombre}
-                      {!p.activo && (
-                        <span className="ml-2 text-xs font-normal text-amber-700">
-                          · No disponible
+              {presentadoresFiltrados.map((p) => {
+                const numIdentificacion = obtenerNumeroIdentificacionPresentador(
+                  p.id,
+                  presentadores,
+                  p.nombre
+                );
+                return (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-slate-900">
+                          {p.nombre}
+                          {!p.activo && (
+                            <span className="ml-2 text-xs font-normal text-amber-700">
+                              · No disponible
+                            </span>
+                          )}
+                        </p>
+                        <span className="rounded bg-slate-100 px-2 py-0.5 font-mono-num text-[11px] font-semibold text-slate-700 border border-slate-200">
+                          ID: {numIdentificacion}
                         </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-slate-500">{p.especialidad}</p>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500">{p.especialidad}</p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => iniciarEdicionPresentador(p)}
+                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                        aria-label={`Editar a ${p.nombre}`}
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSolicitarEliminarPresentador(p)}
+                        className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"
+                        aria-label={`Quitar a ${p.nombre}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => iniciarEdicionPresentador(p)}
-                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                      aria-label={`Editar a ${p.nombre}`}
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSolicitarEliminarPresentador(p)}
-                      className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"
-                      aria-label={`Quitar a ${p.nombre}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
+              {presentadoresFiltrados.length === 0 && (
+                <p className="px-4 py-8 text-center text-xs text-slate-500">
+                  No se encontraron presentadores con ese nombre o número de identificación.
+                </p>
+              )}
             </div>
           </div>
         </div>

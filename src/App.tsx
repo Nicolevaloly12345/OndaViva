@@ -808,7 +808,7 @@ export default function App() {
                   : 'border-transparent hover:text-white'
               }`}
             >
-              Equipo y Equidad
+              Equipo y Catálogo
             </button>
             <button
               type="button"
@@ -903,8 +903,8 @@ export default function App() {
                   : vista === 'parrilla'
                   ? 'Parrilla Semanal en Vivo'
                   : vista === 'equipo'
-                  ? 'Presentadores, Contadores y Equidad'
-                  : 'Reportes, Gráficas y Nómina RR. HH.'}
+                  ? 'Presentadores, Contadores y Catálogo'
+                  : 'Reportes, Gráficas y RR. HH.'}
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 tabular-nums">
                 Sesión: <strong className="text-white">{nombreCoordinador}</strong>

@@ -11,6 +11,8 @@ import {
   FileDown,
   FileSpreadsheet,
   Printer,
+  User,
+  Users,
 } from 'lucide-react';
 import {
   MOTIVOS_AUSENCIA,
@@ -40,6 +42,7 @@ import {
   descargarReportePeriodoPDF,
   descargarReporteRecursosHumanosPDF,
   DesgloseBarraReporte,
+  ResumenOperativoPeriodo,
 } from '../utils/pdfReport';
 import {
   calcularEstadisticasPresentadores,
@@ -47,10 +50,141 @@ import {
   etiquetaSoportePago,
   obtenerCodigoMotivo,
   obtenerEstadoSoporte,
+  obtenerNumeroIdentificacionPresentador,
   obtenerTipoRemuneracion,
-  ordenarRelevosRecientePrimero,
+  ordenarRelevosCronologico,
 } from '../utils/relevoLogic';
 import { StatusBadge } from './StatusBadge';
+
+/** Calcula los KPIs operativos y conteos de soporte documental a partir de un conjunto de relevos */
+function calcularResumenOperativo(listaRelevos: Relevo[]): ResumenOperativoPeriodo {
+  let cubiertos = 0;
+  let pendientes = 0;
+  let sinCubrir = 0;
+  let horasTotales = 0;
+  let remunerados = 0;
+  let noRemunerados = 0;
+  let pendientesSoporte = 0;
+  let horasRemuneradas = 0;
+  let horasNoRemuneradas = 0;
+  let horasPendientesSoporte = 0;
+
+  for (const r of listaRelevos) {
+    const dur = calcularDuracionHoras(r.horaInicio, r.horaFin);
+    if (r.estado === 'Cubierto') {
+      cubiertos += 1;
+      horasTotales += dur;
+    } else if (r.estado === 'Pendiente') {
+      pendientes += 1;
+    } else {
+      sinCubrir += 1;
+    }
+
+    const rem = obtenerTipoRemuneracion(r);
+    if (rem === 'Remunerado') {
+      remunerados += 1;
+      horasRemuneradas += dur;
+    } else if (rem === 'No remunerado') {
+      noRemunerados += 1;
+      horasNoRemuneradas += dur;
+    } else {
+      pendientesSoporte += 1;
+      horasPendientesSoporte += dur;
+    }
+  }
+
+  return {
+    total: listaRelevos.length,
+    cubiertos,
+    pendientes,
+    sinCubrir,
+    horasTotales: Math.round(horasTotales * 100) / 100,
+    remunerados,
+    noRemunerados,
+    pendientesSoporte,
+    horasRemuneradas: Math.round(horasRemuneradas * 100) / 100,
+    horasNoRemuneradas: Math.round(horasNoRemuneradas * 100) / 100,
+    horasPendientesSoporte: Math.round(horasPendientesSoporte * 100) / 100,
+  };
+}
+
+/** Construye la serie de barras apiladas según la granularidad elegida */
+function construirDesgloseGrafica(
+  listaRelevos: Relevo[],
+  periodoTipo: PeriodoReporte,
+  fechaSemanal: string,
+  anioSeleccionado: string
+): DesgloseBarraReporte[] {
+  if (periodoTipo === 'diario') {
+    const mapa = new Map<string, DesgloseBarraReporte>();
+    for (const r of listaRelevos) {
+      const key = `${r.horaInicio}-${r.programaNombre}`;
+      const actual = mapa.get(key) || {
+        etiqueta: r.programaNombre.slice(0, 14),
+        cubiertos: 0,
+        pendientes: 0,
+        sinCubrir: 0,
+        total: 0,
+      };
+      if (r.estado === 'Cubierto') actual.cubiertos += 1;
+      else if (r.estado === 'Pendiente') actual.pendientes += 1;
+      else actual.sinCubrir += 1;
+      actual.total += 1;
+      mapa.set(key, actual);
+    }
+    return Array.from(mapa.values());
+  }
+
+  if (periodoTipo === 'semanal') {
+    const dias = getDiasLaboralesSemana(fechaSemanal);
+    return dias.map((d) => {
+      const delDia = listaRelevos.filter((r) => r.fecha === d.fecha);
+      return {
+        etiqueta: d.diaCorto,
+        cubiertos: delDia.filter((r) => r.estado === 'Cubierto').length,
+        pendientes: delDia.filter((r) => r.estado === 'Pendiente').length,
+        sinCubrir: delDia.filter((r) => r.estado === 'Sin cubrir').length,
+        total: delDia.length,
+      };
+    });
+  }
+
+  if (periodoTipo === 'anual') {
+    return Array.from({ length: 12 }, (_, idx) => {
+      const mesNum = String(idx + 1).padStart(2, '0');
+      const mesKey = `${anioSeleccionado}-${mesNum}`;
+      const delMes = listaRelevos.filter((r) => getMesKey(r.fecha) === mesKey);
+      return {
+        etiqueta: formatearMesCorto(mesKey),
+        cubiertos: delMes.filter((r) => r.estado === 'Cubierto').length,
+        pendientes: delMes.filter((r) => r.estado === 'Pendiente').length,
+        sinCubrir: delMes.filter((r) => r.estado === 'Sin cubrir').length,
+        total: delMes.length,
+      };
+    });
+  }
+
+  const mapa = new Map<string, { lunes: string } & DesgloseBarraReporte>();
+  for (const r of listaRelevos) {
+    const sem = getSemanaRango(r.fecha);
+    const actual = mapa.get(sem.lunes) || {
+      lunes: sem.lunes,
+      etiqueta: sem.etiqueta,
+      cubiertos: 0,
+      pendientes: 0,
+      sinCubrir: 0,
+      total: 0,
+    };
+    if (r.estado === 'Cubierto') actual.cubiertos += 1;
+    else if (r.estado === 'Pendiente') actual.pendientes += 1;
+    else actual.sinCubrir += 1;
+    actual.total += 1;
+    mapa.set(sem.lunes, actual);
+  }
+  return Array.from(mapa.values())
+    .sort((a, b) => a.lunes.localeCompare(b.lunes))
+    .map(({ lunes: _lunes, ...rest }) => rest);
+}
 
 /** Propiedades de la vista de reportes estadísticos y evaluación de nómina RR. HH. */
 interface ResumenReportesViewProps {
@@ -104,8 +238,24 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
   const [fechaSemanal, setFechaSemanal] = useState(hoyISO);
   const [mesSeleccionado, setMesSeleccionado] = useState(mesActual);
   const [anioSeleccionado, setAnioSeleccionado] = useState(anioActual);
+  const [presentadorPDFId, setPresentadorPDFId] = useState<string>('todos');
   const [filtroRRHH, setFiltroRRHH] = useState<'todos' | 'descuento' | 'pendiente' | 'remunerado'>('todos');
   const [avisoImpresion, setAvisoImpresion] = useState(false);
+
+  // Presentadores ordenados alfabéticamente para el selector de alcance PDF
+  const presentadoresOrdenados = useMemo(
+    () => [...presentadores].sort((a, b) => a.nombre.localeCompare(b.nombre)),
+    [presentadores]
+  );
+
+  // Presentador elegido cuando el PDF se genera de forma individual
+  const presentadorFiltro = useMemo(
+    () =>
+      presentadorPDFId === 'todos'
+        ? null
+        : presentadores.find((p) => p.id === presentadorPDFId) ?? null,
+    [presentadorPDFId, presentadores]
+  );
 
   const semanaSeleccionada = useMemo(
     () => getSemanaRango(fechaSemanal),
@@ -156,7 +306,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
       if (periodoTipo === 'anual') return r.fecha.startsWith(`${anioSeleccionado}-`);
       return getMesKey(r.fecha) === mesSeleccionado;
     });
-    return ordenarRelevosRecientePrimero(filtrados);
+    return ordenarRelevosCronologico(filtrados);
   }, [
     relevos,
     periodoTipo,
@@ -166,59 +316,13 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
     anioSeleccionado,
   ]);
 
-  // KPIs operativos + nómina
-  const resumenPeriodo = useMemo(() => {
-    let cubiertos = 0;
-    let pendientes = 0;
-    let sinCubrir = 0;
-    let horasTotales = 0;
-    let remunerados = 0;
-    let noRemunerados = 0;
-    let pendientesSoporte = 0;
-    let horasRemuneradas = 0;
-    let horasNoRemuneradas = 0;
-    let horasPendientesSoporte = 0;
+  // KPIs operativos y de soporte documental
+  const resumenPeriodo = useMemo(
+    () => calcularResumenOperativo(relevosPeriodo),
+    [relevosPeriodo]
+  );
 
-    for (const r of relevosPeriodo) {
-      const dur = calcularDuracionHoras(r.horaInicio, r.horaFin);
-      if (r.estado === 'Cubierto') {
-        cubiertos += 1;
-        horasTotales += dur;
-      } else if (r.estado === 'Pendiente') {
-        pendientes += 1;
-      } else {
-        sinCubrir += 1;
-      }
-
-      const rem = obtenerTipoRemuneracion(r);
-      if (rem === 'Remunerado') {
-        remunerados += 1;
-        horasRemuneradas += dur;
-      } else if (rem === 'No remunerado') {
-        noRemunerados += 1;
-        horasNoRemuneradas += dur;
-      } else {
-        pendientesSoporte += 1;
-        horasPendientesSoporte += dur;
-      }
-    }
-
-    return {
-      total: relevosPeriodo.length,
-      cubiertos,
-      pendientes,
-      sinCubrir,
-      horasTotales: Math.round(horasTotales * 100) / 100,
-      remunerados,
-      noRemunerados,
-      pendientesSoporte,
-      horasRemuneradas: Math.round(horasRemuneradas * 100) / 100,
-      horasNoRemuneradas: Math.round(horasNoRemuneradas * 100) / 100,
-      horasPendientesSoporte: Math.round(horasPendientesSoporte * 100) / 100,
-    };
-  }, [relevosPeriodo]);
-
-  // Equidad por presentador en el periodo
+  // Contadores por presentador en el periodo
   const resumenPresentadores = useMemo(() => {
     const stats = calcularEstadisticasPresentadores(presentadores, relevosPeriodo);
     return stats
@@ -227,11 +331,11 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         if (b.horasCubiertas !== a.horasCubiertas) {
           return b.horasCubiertas - a.horasCubiertas;
         }
-        return b.saldoEquidad - a.saldoEquidad;
+        return b.relevosHechos - a.relevosHechos;
       });
   }, [presentadores, relevosPeriodo]);
 
-  // Consolidado para Recursos Humanos (Nómina)
+  // Consolidado documental para Recursos Humanos
   const resumenNomina = useMemo(
     () => calcularResumenRecursosHumanos(relevosPeriodo),
     [relevosPeriodo]
@@ -258,79 +362,16 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
   );
 
   // Gráfica 1 dinámica según granularidad (Diario / Semanal / Mensual / Anual)
-  const desgloseGrafica: DesgloseBarraReporte[] = useMemo(() => {
-    if (periodoTipo === 'diario') {
-      const mapa = new Map<string, DesgloseBarraReporte>();
-      for (const r of relevosPeriodo) {
-        const key = `${r.horaInicio}-${r.programaNombre}`;
-        const actual = mapa.get(key) || {
-          etiqueta: r.programaNombre.slice(0, 14),
-          cubiertos: 0,
-          pendientes: 0,
-          sinCubrir: 0,
-          total: 0,
-        };
-        if (r.estado === 'Cubierto') actual.cubiertos += 1;
-        else if (r.estado === 'Pendiente') actual.pendientes += 1;
-        else actual.sinCubrir += 1;
-        actual.total += 1;
-        mapa.set(key, actual);
-      }
-      return Array.from(mapa.values());
-    }
-
-    if (periodoTipo === 'semanal') {
-      const dias = getDiasLaboralesSemana(fechaSemanal);
-      return dias.map((d) => {
-        const delDia = relevosPeriodo.filter((r) => r.fecha === d.fecha);
-        return {
-          etiqueta: d.diaCorto,
-          cubiertos: delDia.filter((r) => r.estado === 'Cubierto').length,
-          pendientes: delDia.filter((r) => r.estado === 'Pendiente').length,
-          sinCubrir: delDia.filter((r) => r.estado === 'Sin cubrir').length,
-          total: delDia.length,
-        };
-      });
-    }
-
-    if (periodoTipo === 'anual') {
-      const meses = Array.from({ length: 12 }, (_, idx) => {
-        const mesNum = String(idx + 1).padStart(2, '0');
-        const mesKey = `${anioSeleccionado}-${mesNum}`;
-        const delMes = relevosPeriodo.filter((r) => getMesKey(r.fecha) === mesKey);
-        return {
-          etiqueta: formatearMesCorto(mesKey),
-          cubiertos: delMes.filter((r) => r.estado === 'Cubierto').length,
-          pendientes: delMes.filter((r) => r.estado === 'Pendiente').length,
-          sinCubrir: delMes.filter((r) => r.estado === 'Sin cubrir').length,
-          total: delMes.length,
-        };
-      });
-      return meses;
-    }
-
-    // Mensual: desglose por semana
-    const mapa = new Map<string, { lunes: string } & DesgloseBarraReporte>();
-    for (const r of relevosPeriodo) {
-      const sem = getSemanaRango(r.fecha);
-      const actual = mapa.get(sem.lunes) || {
-        lunes: sem.lunes,
-        etiqueta: sem.etiqueta,
-        cubiertos: 0,
-        pendientes: 0,
-        sinCubrir: 0,
-        total: 0,
-      };
-      if (r.estado === 'Cubierto') actual.cubiertos += 1;
-      else if (r.estado === 'Pendiente') actual.pendientes += 1;
-      else actual.sinCubrir += 1;
-      actual.total += 1;
-      mapa.set(sem.lunes, actual);
-    }
-    return Array.from(mapa.values())
-      .sort((a, b) => a.lunes.localeCompare(b.lunes))
-      .map(({ lunes: _lunes, ...rest }) => rest);
-  }, [periodoTipo, relevosPeriodo, fechaSemanal, anioSeleccionado]);
+  const desgloseGrafica: DesgloseBarraReporte[] = useMemo(
+    () =>
+      construirDesgloseGrafica(
+        relevosPeriodo,
+        periodoTipo,
+        fechaSemanal,
+        anioSeleccionado
+      ),
+    [periodoTipo, relevosPeriodo, fechaSemanal, anioSeleccionado]
+  );
 
   // Gráfica 2: Top presentadores con más horas cubiertas
   const topPresentadoresHoras = useMemo(
@@ -383,34 +424,96 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
   );
   const maxMotivo = Math.max(1, ...datosPorMotivo.map((m) => m.cantidad));
 
-  /** Descarga el reporte completo del periodo en PDF */
+  /** Descarga el reporte operativo del periodo en PDF (general o de un presentador específico) */
   const handleDescargarPDFGeneral = () => {
+    if (!presentadorFiltro) {
+      descargarReportePeriodoPDF({
+        periodoTipo,
+        periodoTitulo,
+        archivoSlug,
+        coordinadoraNombre,
+        resumen: resumenPeriodo,
+        tituloDesglose,
+        desgloseGrafica,
+        resumenPresentadores,
+        resumenNomina,
+        programasSinResolver,
+        relevosPeriodo,
+        presentadores,
+        presentadorFiltro: null,
+        motivosPersonalizados,
+      });
+      return;
+    }
+
+    const relevosIndividual = relevosPeriodo.filter(
+      (r) => r.titularId === presentadorFiltro.id || r.relevoId === presentadorFiltro.id
+    );
+    const relevosAusenciasTitular = relevosPeriodo.filter(
+      (r) => r.titularId === presentadorFiltro.id
+    );
+    const resumenIndividual = calcularResumenOperativo(relevosIndividual);
+    const statsIndividual = calcularEstadisticasPresentadores(
+      [presentadorFiltro],
+      relevosIndividual
+    ).filter((s) => s.relevosHechos > 0 || s.vecesRelevado > 0);
+    const nominaIndividual = calcularResumenRecursosHumanos(relevosAusenciasTitular);
+
     descargarReportePeriodoPDF({
       periodoTipo,
       periodoTitulo,
       archivoSlug,
       coordinadoraNombre,
-      resumen: resumenPeriodo,
+      resumen: resumenIndividual,
       tituloDesglose,
-      desgloseGrafica,
-      resumenPresentadores,
-      resumenNomina,
-      programasSinResolver,
-      relevosPeriodo,
+      desgloseGrafica: construirDesgloseGrafica(
+        relevosIndividual,
+        periodoTipo,
+        fechaSemanal,
+        anioSeleccionado
+      ),
+      resumenPresentadores: statsIndividual,
+      resumenNomina: nominaIndividual,
+      programasSinResolver: relevosIndividual.filter((r) => r.estado !== 'Cubierto'),
+      relevosPeriodo: relevosIndividual,
+      presentadores,
+      presentadorFiltro,
+      motivosPersonalizados,
     });
   };
 
-  /** Descarga el informe dedicado para evaluación de nómina en Recursos Humanos */
+  /** Descarga el informe dedicado para Recursos Humanos en PDF (general o de un presentador específico) */
   const handleDescargarPDFRRHH = () => {
+    if (!presentadorFiltro) {
+      descargarReporteRecursosHumanosPDF({
+        periodoTipo,
+        periodoTitulo,
+        archivoSlug,
+        coordinadoraNombre,
+        resumen: resumenPeriodo,
+        resumenNomina,
+        relevosPeriodo,
+        presentadores,
+        presentadorFiltro: null,
+        motivosPersonalizados,
+      });
+      return;
+    }
+
+    const relevosTitular = relevosPeriodo.filter(
+      (r) => r.titularId === presentadorFiltro.id
+    );
     descargarReporteRecursosHumanosPDF({
       periodoTipo,
       periodoTitulo,
       archivoSlug,
       coordinadoraNombre,
-      resumen: resumenPeriodo,
-      resumenNomina,
-      relevosPeriodo,
+      resumen: calcularResumenOperativo(relevosTitular),
+      resumenNomina: calcularResumenRecursosHumanos(relevosTitular),
+      relevosPeriodo: relevosTitular,
       presentadores,
+      presentadorFiltro,
+      motivosPersonalizados,
     });
   };
 
@@ -609,15 +712,75 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#F04E2A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#d93e1b] whitespace-nowrap shrink-0"
             >
               <Briefcase className="h-4 w-4" />
-              PDF RR. HH. (Nómina)
+              PDF RR. HH.
             </button>
           </div>
         </div>
 
-        <p className="text-xs text-slate-500">
-          Periodo evaluado: <strong className="text-slate-800">{periodoTitulo}</strong> ·{' '}
-          <span className="font-mono-num">{relevosPeriodo.length}</span> relevo(s) encontrado(s)
-        </p>
+        {/* Selector de alcance de informes PDF: General (todos) o Presentador específico */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs font-semibold text-slate-700">
+              Alcance de los PDF:
+            </span>
+            <div className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 p-0.5">
+              <button
+                type="button"
+                onClick={() => setPresentadorPDFId('todos')}
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  presentadorPDFId === 'todos'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                General (todos)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (presentadorPDFId === 'todos' && presentadoresOrdenados.length > 0) {
+                    setPresentadorPDFId(presentadoresOrdenados[0].id);
+                  }
+                }}
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  presentadorPDFId !== 'todos'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <User className="h-3.5 w-3.5" />
+                Presentador específico
+              </button>
+            </div>
+
+            {presentadorPDFId !== 'todos' && (
+              <select
+                aria-label="Seleccionar presentador para el PDF"
+                value={presentadorPDFId}
+                onChange={(e) => setPresentadorPDFId(e.target.value)}
+                className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-900 focus:border-[#F04E2A] focus:outline-none"
+              >
+                {presentadoresOrdenados.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nombre} · ID{' '}
+                    {obtenerNumeroIdentificacionPresentador(p.id, presentadores, p.nombre)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <p className="text-xs text-slate-500">
+            Periodo evaluado: <strong className="text-slate-800">{periodoTitulo}</strong> ·{' '}
+            <span className="font-mono-num">{relevosPeriodo.length}</span> relevo(s) encontrado(s)
+            {presentadorFiltro && (
+              <span className="ml-2 inline-block rounded bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-700 border border-orange-200">
+                PDF individual: {presentadorFiltro.nombre}
+              </span>
+            )}
+          </p>
+        </div>
 
         {avisoImpresion && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -682,15 +845,15 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         </div>
       </div>
 
-      {/* Resumen Soporte y Pago: Sí se paga / No se paga / Pendiente */}
+      {/* Resumen de documentación de soporte entregada */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-              Con soporte · Sí se paga
+              Presenta soporte
             </p>
             <p className="mt-1 text-xs text-emerald-900">
-              Ausencias con soporte válido: conservan pago normal sin descuento.
+              Ausencias con documentación de respaldo entregada y registrada.
             </p>
           </div>
           <div className="text-right shrink-0">
@@ -706,10 +869,10 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-red-800">
-              Sin soporte · No se paga
+              No presenta soporte
             </p>
             <p className="mt-1 text-xs text-red-900">
-              Tiempo sin soporte; pasa a evaluación de descuento en nómina por RR. HH.
+              Ausencias reportadas sin documentación de respaldo adjunta.
             </p>
           </div>
           <div className="text-right shrink-0">
@@ -725,10 +888,10 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
-              Soporte pendiente · Por revisar
+              Pendiente por entregar soporte
             </p>
             <p className="mt-1 text-xs text-amber-900">
-              Falta entregar soporte para definir si se paga o se descuenta.
+              Ausencias con documentación pendiente de entrega por el titular.
             </p>
           </div>
           <div className="text-right shrink-0">
@@ -954,20 +1117,18 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         </div>
       </div>
 
-      {/* INFORME DEDICADO PARA RECURSOS HUMANOS · EVALUACIÓN DE NÓMINA */}
+      {/* INFORME DEDICADO PARA RECURSOS HUMANOS */}
       <div className="overflow-hidden rounded-xl border border-slate-300 bg-white print-break-inside-avoid">
         <div className="flex flex-col gap-3 border-b border-slate-200 bg-[#0B1120] px-5 py-4 text-white sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#F04E2A]">
-              Área de Recursos Humanos · Nómina
+              Área de Recursos Humanos · Consolidado general
             </p>
             <h3 className="font-display text-2xl font-bold text-white">
-              Informe para evaluación de descuentos · {periodoTitulo}
+              Consolidado de soportes por presentador · {periodoTitulo}
             </h3>
             <p className="mt-0.5 text-xs text-slate-300">
-              Las ausencias <strong className="text-emerald-300">Remuneradas</strong> se pagan
-              normal; las <strong className="text-red-300">No remuneradas</strong> pasan a
-              evaluación de descuento en nómina.
+              Relación de ausencias y estado de entrega de soporte documental para el área de Recursos Humanos.
             </p>
           </div>
 
@@ -1003,7 +1164,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Sin soporte / No pago ({resumenNomina.filter((r) => r.evaluarDescuento).length})
+              Sin soporte ({resumenNomina.filter((r) => r.evaluarDescuento).length})
             </button>
             <button
               type="button"
@@ -1014,7 +1175,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Soporte pendiente ({resumenNomina.filter((r) => r.ausenciasPendientesSoporte > 0).length})
+              Pendiente ({resumenNomina.filter((r) => r.ausenciasPendientesSoporte > 0).length})
             </button>
             <button
               type="button"
@@ -1025,7 +1186,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Con soporte / Se paga ({resumenNomina.filter((r) => r.ausenciasRemuneradas > 0).length})
+              Con soporte ({resumenNomina.filter((r) => r.ausenciasRemuneradas > 0).length})
             </button>
           </div>
           <span className="text-xs text-slate-500">
@@ -1038,24 +1199,31 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
 
         {nominaFiltrada.length === 0 ? (
           <p className="p-6 text-center text-xs text-slate-500">
-            No hay novedades salariales con este filtro en el periodo seleccionado.
+            No hay ausencias registradas con este filtro en el periodo seleccionado.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th className="px-4 py-3 font-semibold">Número de ident.</th>
                   <th className="px-4 py-3 font-semibold">Presentador titular</th>
-                  <th className="px-4 py-3 font-semibold text-right">Ausencias</th>
-                  <th className="px-4 py-3 font-semibold text-right">Sí soporte (Se paga)</th>
-                  <th className="px-4 py-3 font-semibold text-right">No soporte (No paga)</th>
-                  <th className="px-4 py-3 font-semibold text-right">Soporte pendiente</th>
-                  <th className="px-4 py-3 font-semibold text-right">Concepto para RR. HH.</th>
+                  <th className="px-4 py-3 font-semibold text-right">Número de aus.</th>
+                  <th className="px-4 py-3 font-semibold text-right">Con soporte</th>
+                  <th className="px-4 py-3 font-semibold text-right">Sin soporte</th>
+                  <th className="px-4 py-3 font-semibold text-right">Pendiente</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {nominaFiltrada.map((row) => (
                   <tr key={row.titularId} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 font-mono-num text-slate-600">
+                      {obtenerNumeroIdentificacionPresentador(
+                        row.titularId,
+                        presentadores,
+                        row.titularNombre
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-semibold text-slate-900">
                       {row.titularNombre}
                     </td>
@@ -1070,19 +1238,6 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                     </td>
                     <td className="px-4 py-3 text-right font-mono-num font-semibold text-amber-700">
                       {row.ausenciasPendientesSoporte} ({formatearHoras(row.horasPendientesSoporte)})
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold">
-                      {row.evaluarDescuento ? (
-                        <span className="text-red-700">
-                          Evaluar descuento ({formatearHoras(row.horasNoRemuneradas)})
-                        </span>
-                      ) : row.ausenciasPendientesSoporte > 0 ? (
-                        <span className="text-amber-700">
-                          Verificar soporte ({formatearHoras(row.horasPendientesSoporte)})
-                        </span>
-                      ) : (
-                        <span className="text-emerald-700">Pago normal · con soporte</span>
-                      )}
                     </td>
                   </tr>
                 ))}
@@ -1209,7 +1364,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                   <th className="px-3 py-2.5 font-semibold">Titular</th>
                   <th className="px-3 py-2.5 font-semibold">Relevo</th>
                   <th className="px-3 py-2.5 font-semibold">Motivo de ausencia</th>
-                  <th className="px-3 py-2.5 font-semibold">Soporte / Pago</th>
+                  <th className="px-3 py-2.5 font-semibold">Soporte</th>
                   <th className="px-3 py-2.5 font-semibold">Estado</th>
                 </tr>
               </thead>
