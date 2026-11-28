@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
+// Inicializa la app de Firebase, Firestore dedicado y proveedor de Google Auth
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
@@ -28,6 +29,7 @@ void setPersistence(auth, browserLocalPersistence).catch(() => {
   // Ignorar si el entorno restringe la persistencia explícita
 });
 
+/** Prueba rápida de conectividad con Firestore al arrancar la aplicación */
 async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -40,6 +42,7 @@ async function testConnection(): Promise<void> {
 
 void testConnection();
 
+/** Tipos de operación auditados al registrar errores de Firestore */
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -49,6 +52,7 @@ export enum OperationType {
   WRITE = 'write',
 }
 
+/** Estructura detallada de diagnóstico para errores de lectura o escritura en Firestore */
 export interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
@@ -66,6 +70,7 @@ export interface FirestoreErrorInfo {
   };
 }
 
+/** Formatea, registra en consola y relanza errores de Firestore con contexto de autenticación */
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,

@@ -27,6 +27,7 @@ import {
   obtenerTitularesProgramaEnDia,
 } from '../utils/relevoLogic';
 
+/** Propiedades del monitor superior de señal en vivo */
 interface MonitorEnVivoProps {
   programas: Programa[];
   presentadores: Presentador[];
@@ -42,6 +43,7 @@ interface MonitorEnVivoProps {
   }) => void;
 }
 
+/** Formatea la hora actual de cabina en reloj de 12 horas */
 function formatearRelojVivo(fecha: Date): string {
   return fecha.toLocaleTimeString('es-CO', {
     hour: 'numeric',
@@ -50,6 +52,7 @@ function formatearRelojVivo(fecha: Date): string {
   });
 }
 
+/** Convierte los minutos restantes del turno en un texto compacto legible */
 function formatearMinutosRestantes(minRestantes: number): string {
   if (minRestantes <= 1) return 'menos de 1 min';
   if (minRestantes < 60) return `${minRestantes} min`;
@@ -76,15 +79,18 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
     return () => clearInterval(id);
   }, []);
 
+  // Calcula en tiempo real qué programa suena hoy, su relevo si existe y el avance del turno
   const estadoCabina = useMemo(() => {
     const hoyISO = toISODateLocal(ahora);
     const diaSemana = ahora.getDay(); // 0 = domingo, 1..6 = lun..sab
     const minutosAhora = ahora.getHours() * 60 + ahora.getMinutes();
 
+    // Filtra y ordena cronológicamente los programas programados para el día de hoy
     const programasHoy = programas
       .filter((p) => programaEmiteEnDia(p.dias, diaSemana))
       .sort((a, b) => timeToMinutes(a.horaInicio) - timeToMinutes(b.horaInicio));
 
+    // Busca el programa cuya franja contiene la hora actual
     const programaEnVivo =
       programasHoy.find((p) => {
         const ini = timeToMinutes(p.horaInicio);
@@ -92,9 +98,11 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
         return minutosAhora >= ini && minutosAhora < fin;
       }) || null;
 
+    // Identifica el próximo programa en parrilla para anunciarlo en la barra
     const siguientePrograma =
       programasHoy.find((p) => timeToMinutes(p.horaInicio) > minutosAhora) || null;
 
+    // Revisa si el programa en emisión tiene una novedad de relevo registrada hoy
     const buscarRelevoDePrograma = (prog: Programa): Relevo | null =>
       relevos.find(
         (r) =>
@@ -112,6 +120,7 @@ export const MonitorEnVivo: React.FC<MonitorEnVivoProps> = ({
       .map((id) => presentadores.find((p) => p.id === id)?.nombre)
       .filter((n): n is string => Boolean(n));
 
+    // Si es programa en pareja y falta uno de los dos, obtiene al compañero que sigue en cabina
     const companeroParejaId =
       programaEnVivo && relevoEnVivo
         ? obtenerCompaneroPareja(programaEnVivo, relevoEnVivo.titularId, diaSemana)

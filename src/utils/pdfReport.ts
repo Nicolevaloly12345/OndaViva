@@ -17,6 +17,7 @@ import {
   ResumenNominaPresentador,
 } from './relevoLogic';
 
+/** Barra apilada por periodo o día usada en el gráfico del reporte PDF */
 export interface DesgloseBarraReporte {
   etiqueta: string;
   cubiertos: number;
@@ -25,6 +26,7 @@ export interface DesgloseBarraReporte {
   total: number;
 }
 
+/** Totales operativos y de soporte salarial consolidados para un periodo */
 export interface ResumenOperativoPeriodo {
   total: number;
   cubiertos: number;
@@ -39,6 +41,7 @@ export interface ResumenOperativoPeriodo {
   horasPendientesSoporte: number;
 }
 
+/** Datos requeridos para generar el informe operativo general en PDF */
 export interface DatosReportePeriodoPDF {
   periodoTipo: PeriodoReporte;
   periodoTitulo: string;
@@ -53,6 +56,7 @@ export interface DatosReportePeriodoPDF {
   relevosPeriodo: Relevo[];
 }
 
+/** Datos requeridos para generar el informe exclusivo de Recursos Humanos en PDF */
 export interface DatosReporteRRHHPDF {
   periodoTipo: PeriodoReporte;
   periodoTitulo: string;
@@ -63,6 +67,7 @@ export interface DatosReporteRRHHPDF {
   relevosPeriodo: Relevo[];
 }
 
+/** Etiqueta legible para el tipo de periodo mostrado en portadas y títulos */
 const ETIQUETA_PERIODO: Record<PeriodoReporte, string> = {
   diario: 'Diario',
   semanal: 'Semanal',
@@ -70,6 +75,7 @@ const ETIQUETA_PERIODO: Record<PeriodoReporte, string> = {
   anual: 'Anual',
 };
 
+/** Normaliza guiones y comillas tipográficas para compatibilidad con la fuente Helvetica de jsPDF */
 function limpiarTextoPDF(texto: string): string {
   return String(texto || '')
     .replace(/[–—]/g, '-')
@@ -93,6 +99,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   const contentWidth = pageWidth - margin * 2;
   let y = margin;
 
+  // Crea un salto de página automático si la siguiente sección no cabe en el espacio restante
   const asegurarEspacio = (alturaNecesaria: number) => {
     if (y + alturaNecesaria > pageHeight - 16) {
       doc.addPage();
@@ -599,6 +606,7 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
   const contentWidth = pageWidth - margin * 2;
   let y = margin;
 
+  // Crea un salto de página automático dejando margen inferior para firmas y pie de página
   const asegurarEspacio = (alturaNecesaria: number) => {
     if (y + alturaNecesaria > pageHeight - 18) {
       doc.addPage();
@@ -936,6 +944,7 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
   doc.text(`Coordinación: ${limpiarTextoPDF(datos.coordinadoraNombre)}`, margin, y + 13);
   doc.text('Recibido Área de Recursos Humanos', margin + 105, y + 13);
 
+  // Numera todas las páginas generadas antes de descargar el archivo PDF de RR. HH.
   const totalPaginas = doc.getNumberOfPages();
   for (let p = 1; p <= totalPaginas; p++) {
     doc.setPage(p);

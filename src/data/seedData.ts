@@ -176,6 +176,7 @@ export const PROGRAMAS_INICIALES: Programa[] = [
   },
 ];
 
+/** Si una fecha cae en domingo (día sin emisión), la ajusta al día hábil anterior o siguiente */
 function asegurarDiaHabil(isoDate: string, direccion: 1 | -1 = -1): string {
   const d = parseISODateLocal(isoDate);
   if (d.getDay() === 0) {
@@ -184,6 +185,7 @@ function asegurarDiaHabil(isoDate: string, direccion: 1 | -1 = -1): string {
   return isoDate;
 }
 
+/** Busca el programa y titular activo en una fecha y hora determinadas para armar relevos semilla */
 function buscarProgramaDelDia(isoDate: string, horaObjetivo: string): {
   programa: Programa;
   titularId: string;

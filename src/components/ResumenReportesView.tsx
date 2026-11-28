@@ -52,6 +52,7 @@ import {
 } from '../utils/relevoLogic';
 import { StatusBadge } from './StatusBadge';
 
+/** Propiedades de la vista de reportes estadísticos y evaluación de nómina RR. HH. */
 interface ResumenReportesViewProps {
   relevos: Relevo[];
   presentadores: Presentador[];
@@ -59,8 +60,10 @@ interface ResumenReportesViewProps {
   coordinadoraNombre: string;
 }
 
+/** Orden base de los motivos oficiales para construir la gráfica de ausencias */
 const MOTIVOS_ORDEN: readonly MotivoRelevo[] = MOTIVOS_AUSENCIA;
 
+/** Opciones de granularidad temporal disponibles en los reportes */
 const PERIODOS: { id: PeriodoReporte; label: string }[] = [
   { id: 'diario', label: 'Diario' },
   { id: 'semanal', label: 'Semanal' },
@@ -78,6 +81,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
   const mesActual = getMesKey(hoyISO);
   const anioActual = hoyISO.slice(0, 4);
 
+  // Lista única de meses (YYYY-MM) con registros para poblar el selector mensual
   const mesesDisponibles = useMemo(() => {
     const set = new Set<string>([mesActual]);
     for (const r of relevos) {
@@ -86,6 +90,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [relevos, mesActual]);
 
+  // Lista única de años presentes en la bitácora para poblar el selector anual
   const aniosDisponibles = useMemo(() => {
     const set = new Set<string>([anioActual]);
     for (const r of relevos) {
@@ -232,6 +237,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
     [relevosPeriodo]
   );
 
+  // Subconjunto de la tabla de nómina según el filtro elegido por RR. HH.
   const nominaFiltrada = useMemo(() => {
     if (filtroRRHH === 'descuento') {
       return resumenNomina.filter((r) => r.evaluarDescuento);
@@ -245,6 +251,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
     return resumenNomina;
   }, [resumenNomina, filtroRRHH]);
 
+  // Turnos que quedaron Pendientes o Sin cubrir dentro del corte analizado
   const programasSinResolver = useMemo(
     () => relevosPeriodo.filter((r) => r.estado !== 'Cubierto'),
     [relevosPeriodo]
@@ -414,6 +421,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
     );
   };
 
+  /** Abre la impresión del navegador y muestra un aviso alternativo si corre en iframe */
   const handleImprimir = () => {
     const enIframe = (() => {
       try {
@@ -434,6 +442,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
     }
   };
 
+  /** Desplaza la fecha base del reporte semanal 7 días hacia atrás o adelante */
   const cambiarSemana = (deltaDias: number) => {
     setFechaSemanal(addDaysISO(parseISODateLocal(fechaSemanal), deltaDias));
   };

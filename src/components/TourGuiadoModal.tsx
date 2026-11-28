@@ -19,10 +19,13 @@ import {
 } from 'lucide-react';
 import { OndaSonoraSVG } from './OndaSonoraSVG';
 
+/** Vistas principales de la aplicación que el tour puede enfocar automáticamente */
 export type VistaTour = 'bitacora' | 'parrilla' | 'equipo' | 'resumen';
 
+/** Estados posibles del recorrido interactivo */
 export type ModoTour = 'cerrado' | 'invitacion' | 'activo';
 
+/** Elemento de la base de conocimiento integrada en el buscador de dudas del tour */
 interface PreguntaFrecuente {
   id: string;
   tema: string;
@@ -32,6 +35,7 @@ interface PreguntaFrecuente {
   palabrasClave: string[];
 }
 
+/** Definición de cada paso guiado con su elemento objetivo en pantalla y explicación */
 interface PasoTour {
   id: string;
   targetId: string;
@@ -44,6 +48,7 @@ interface PasoTour {
   icono: React.ReactNode;
 }
 
+/** Catálogo completo de preguntas frecuentes consultables desde la pestaña "Preguntar una duda" */
 const PREGUNTAS_FRECUENTES: PreguntaFrecuente[] = [
   {
     id: 'programas-en-pareja',
@@ -77,16 +82,16 @@ const PREGUNTAS_FRECUENTES: PreguntaFrecuente[] = [
     tema: 'Registrar relevo',
     pregunta: '¿Qué botones hay dentro de "Registrar relevo" (ficha del 1 al 8)?',
     respuesta:
-      'Al abrir "Registrar relevo" en pantalla completa encuentras: selector de pareja si el programa tiene 2 titulares, botón "Sugerir relevo disponible / Ocultar sugerencias" en el punto 5, botón "Cambiar motivo" para abrir las categorías de códigos en el punto 6, botón "Añadir nuevo código" para que la coordinadora cree códigos nuevos, los 3 botones de soporte ("Sí", "No", "Pendiente"), los 3 botones de estado, "Guardar relevo" y "Salir" arriba o abajo.',
+      'Al abrir "Registrar relevo" en pantalla completa encuentras: selector de pareja si el programa tiene 2 titulares, botón "Sugerir relevo disponible / Ocultar sugerencias" en el punto 5, las categorías y códigos visibles en el punto 6, botón "Añadir nuevo código" para que la coordinadora cree códigos nuevos, los 3 botones de información para el área de Recursos Humanos (nómina) ("Presenta soporte", "No presenta soporte", "Pendiente por entregar soporte"), los 3 botones de estado, "Guardar relevo" y "Salir" arriba o abajo.',
     pasoRelacionado: 0,
     palabrasClave: ['ficha', '8 datos', 'ocho', 'campos', 'formulario', 'registrar', 'nuevo', 'motivo', 'ausencia', 'observaciones', 'horario', 'tradicional', 'pantalla completa', 'salir', 'codigo', 'añadir'],
   },
   {
     id: 'remunerado-rrhh',
     tema: 'Soporte, Nómina y RR. HH.',
-    pregunta: '¿Qué significan Sí, No y Pendiente en soporte y pago?',
+    pregunta: '¿Qué significan las opciones de soporte para Recursos Humanos (nómina)?',
     respuesta:
-      'En el punto 6 del formulario eliges si el titular entregó soporte: "Sí · Tiene soporte" (se paga normal), "No · Sin soporte" (no se paga y pasa a evaluación de descuento en RR. HH.) o "Pendiente · Por entregar" (pago en revisión).',
+      'En el punto 6 del formulario eliges el estado del soporte para el área de Recursos Humanos (nómina): "Presenta soporte" (se paga normal), "No presenta soporte" (no se paga y pasa a evaluación de descuento en RR. HH.) o "Pendiente por entregar soporte" (pago en revisión).',
     pasoRelacionado: 5,
     palabrasClave: ['soporte', 'remunerado', 'no remunerado', 'pendiente', 'nomina', 'descuento', 'pago', 'recursos humanos', 'rrhh', 'sueldo'],
   },
@@ -191,6 +196,7 @@ const PREGUNTAS_FRECUENTES: PreguntaFrecuente[] = [
   },
 ];
 
+/** Los 7 pasos guiados que recorren todos los botones y pantallas de Onda Viva */
 const PASOS_TOUR: PasoTour[] = [
   {
     id: 'registrar',
@@ -310,6 +316,7 @@ const PASOS_TOUR: PasoTour[] = [
   },
 ];
 
+/** Normaliza acentos y mayúsculas para mejorar las coincidencias en el buscador de dudas */
 function normalizarTexto(texto: string): string {
   return texto
     .toLowerCase()
@@ -318,6 +325,7 @@ function normalizarTexto(texto: string): string {
     .trim();
 }
 
+/** Propiedades del modal de bienvenida, tour paso a paso y centro de preguntas */
 interface TourGuiadoModalProps {
   modo: ModoTour;
   nombreUsuario: string;
@@ -327,6 +335,7 @@ interface TourGuiadoModalProps {
   onFinalizarTour: () => void;
 }
 
+/** Coordenadas en píxeles del recuadro iluminado (spotlight) sobre la interfaz */
 interface SpotlightRect {
   top: number;
   left: number;
@@ -334,6 +343,10 @@ interface SpotlightRect {
   height: number;
 }
 
+/**
+ * Guía interactiva con pantalla de bienvenida, recorrido de 7 pasos con foco visual
+ * y buscador de dudas frecuentes para coordinadores nuevos o habituales.
+ */
 export const TourGuiadoModal: React.FC<TourGuiadoModalProps> = ({
   modo,
   nombreUsuario,
@@ -465,6 +478,7 @@ export const TourGuiadoModal: React.FC<TourGuiadoModalProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [modo, pasoIndice, pestanaCard, onRechazarTour, onFinalizarTour]);
 
+  // Preguntas frecuentes contextuales asociadas al paso actual
   const preguntasDelPaso = useMemo(() => {
     if (!pasoActual) return [];
     return PREGUNTAS_FRECUENTES.filter((q) =>
@@ -472,6 +486,7 @@ export const TourGuiadoModal: React.FC<TourGuiadoModalProps> = ({
     );
   }, [pasoActual]);
 
+  // Motor de búsqueda ponderada por frase exacta, palabras clave y términos individuales
   const resultadosConsulta = useMemo(() => {
     const qNorm = normalizarTexto(consulta);
     if (!qNorm) return PREGUNTAS_FRECUENTES;

@@ -32,6 +32,7 @@ import {
   validarHorarioTradicional,
 } from './dateUtils';
 
+/** Límite máximo de relevos que un presentador puede cubrir en una misma semana */
 export const MAX_RELEVOS_POR_SEMANA = 3;
 
 /** Ordena los relevos del más reciente al más antiguo (fecha desc, horaInicio desc) */
@@ -139,6 +140,7 @@ export function detectarChoquesHorario(relevos: Relevo[]): ChoqueHorario[] {
   return choques.sort((a, b) => b.fecha.localeCompare(a.fecha));
 }
 
+/** Resultado de validar un relevo antes de guardarlo en la bitácora */
 export interface ValidacionResultado {
   valido: boolean;
   errores: string[];
@@ -158,11 +160,13 @@ export function validarRelevo(
     titularId: string;
     relevoId: string;
     estado: Relevo['estado'];
+    motivo?: string;
   },
   relevosExistentes: Relevo[]
 ): ValidacionResultado {
   const errores: string[] = [];
 
+  // Verifica campos obligatorios y coherencia básica del rango horario
   if (!candidato.fecha) {
     errores.push('La fecha del relevo es obligatoria.');
   }
@@ -171,6 +175,9 @@ export function validarRelevo(
   }
   if (!candidato.titularId) {
     errores.push('Debes seleccionar al presentador titular que falta.');
+  }
+  if (candidato.motivo !== undefined && !candidato.motivo.trim()) {
+    errores.push('Debes seleccionar un motivo de ausencia.');
   }
   if (!candidato.estado) {
     errores.push('Debes elegir el estado del relevo.');
@@ -190,6 +197,7 @@ export function validarRelevo(
     }
   }
 
+  // Si el turno figura como Cubierto, valida asignado, no auto-relevo y tope semanal de 3
   if (candidato.estado === 'Cubierto') {
     if (!candidato.relevoId) {
       errores.push('Si el estado es "Cubierto", debes elegir al presentador de relevo.');
@@ -529,6 +537,7 @@ export function filtrarRelevos(
   });
 }
 
+/** Resultado del buscador de disponibilidad para un turno específico */
 export interface ResultadoDisponibilidad {
   disponibles: SugerenciaRelevo[];
   noDisponibles: {
@@ -638,6 +647,7 @@ export function obtenerTipoRemuneracion(
   return soporteATipoRemuneracion(soportePorDefectoDeMotivo(relevo.motivo));
 }
 
+/** Consolidado individual de ausencias y horas para revisión de nómina en RR. HH. */
 export interface ResumenNominaPresentador {
   titularId: string;
   titularNombre: string;

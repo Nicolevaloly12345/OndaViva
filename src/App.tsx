@@ -81,8 +81,10 @@ import {
   soporteATipoRemuneracion,
 } from './utils/relevoLogic';
 
+/** Pestañas principales de navegación dentro de la cabina */
 type VistaActiva = 'bitacora' | 'parrilla' | 'equipo' | 'resumen';
 
+/** Acciones destructivas o de reinicio que requieren confirmación modal previa */
 type AccionConfirmacion =
   | { tipo: 'eliminarRelevo'; relevo: Relevo }
   | { tipo: 'eliminarPresentador'; presentador: Presentador }
@@ -239,6 +241,7 @@ export default function App() {
     };
   }, [usuarioFirebase]);
 
+  // Migra automáticamente cuentas con parrillas antiguas de 10 o 34 programas al esquema oficial de 12 con parejas
   const parrillaSincronizadaUidRef = useRef<string | null>(null);
   useEffect(() => {
     if (!usuarioFirebase || cargandoNube || programas.length === 0) return;
@@ -256,16 +259,19 @@ export default function App() {
     );
   }, [usuarioFirebase, cargandoNube, programas]);
 
+  /** Muestra un mensaje temporal de confirmación en la parte superior de la pantalla */
   const mostrarToast = (mensaje: string) => {
     setAvisoToast(mensaje);
   };
 
+  // Oculta automáticamente la notificación tipo toast después de 4 segundos
   useEffect(() => {
     if (!avisoToast) return;
     const timer = setTimeout(() => setAvisoToast(null), 4000);
     return () => clearTimeout(timer);
   }, [avisoToast]);
 
+  /** Guarda en Firestore el presentador asociado al botón "Mis turnos" */
   const handleSeleccionarMiPresentador = async (presentadorId: string) => {
     setMiPresentadorId(presentadorId);
     if (!usuarioFirebase) return;
@@ -278,6 +284,7 @@ export default function App() {
     }
   };
 
+  /** Marca en el perfil en la nube que el coordinador ya completó o cerró el tour inicial */
   const handleMarcarTourVisto = async () => {
     if (!usuarioFirebase) return;
     setPerfil((prev) => (prev ? { ...prev, tourVisto: true } : prev));
@@ -290,6 +297,7 @@ export default function App() {
     }
   };
 
+  /** Cierra la sesión activa de Google Firebase Auth y limpia los modales abiertos */
   const handleCerrarSesion = async () => {
     try {
       await signOut(auth);
@@ -303,6 +311,7 @@ export default function App() {
     }
   };
 
+  // Filtra los relevos pendientes cuya fecha es hoy o mañana para mostrar la alerta prioritaria
   const pendientesHoyYManana = useMemo(() => {
     const { hoy, manana } = getHoyYMananaISO();
     return relevos
@@ -320,26 +329,31 @@ export default function App() {
       }));
   }, [relevos]);
 
+  // Calcula todos los cruces de horario donde un presentador cubre dos programas simultáneos
   const choques = useMemo(() => detectarChoquesHorario(relevos), [relevos]);
 
+  /** Abre el formulario en blanco para registrar un nuevo relevo */
   const handleAbrirNuevoRelevo = () => {
     setRelevoEditar(null);
     setPrellenadoModal(null);
     setModalFormAbierto(true);
   };
 
+  /** Abre el formulario prellenado desde una celda de la parrilla, monitor en vivo o simulador */
   const handleAbrirDesdeParrilla = (datos: PrellenadoTurno) => {
     setRelevoEditar(null);
     setPrellenadoModal(datos);
     setModalFormAbierto(true);
   };
 
+  /** Abre el formulario cargado con los datos de un relevo existente para editarlo */
   const handleAbrirEditarRelevo = (relevo: Relevo) => {
     setPrellenadoModal(null);
     setRelevoEditar(relevo);
     setModalFormAbierto(true);
   };
 
+  /** Crea o actualiza un relevo en Firestore generando automáticamente su registro de auditoría */
   const handleGuardarRelevo = async (
     datos: Omit<Relevo, 'id' | 'creadoEn'>,
     idExistente?: string
@@ -463,6 +477,7 @@ export default function App() {
     }
   };
 
+  /** Cambia el estado de un relevo en 1 clic; si pasa a Cubierto sin reemplazo, abre la ficha */
   const handleCambiarEstadoRapido = async (
     relevo: Relevo,
     nuevoEstado: EstadoRelevo
@@ -502,6 +517,7 @@ export default function App() {
     }
   };
 
+  /** Agrega un presentador nuevo al equipo sincronizado en la nube */
   const handleAgregarPresentador = async (datos: Omit<Presentador, 'id'>) => {
     if (!usuarioFirebase) return;
     try {
@@ -516,6 +532,7 @@ export default function App() {
     }
   };
 
+  /** Actualiza un presentador y propaga su nombre en los relevos asociados */
   const handleEditarPresentador = async (actualizado: Presentador) => {
     if (!usuarioFirebase) return;
     const indice = presentadores.findIndex((p) => p.id === actualizado.id);
@@ -536,6 +553,7 @@ export default function App() {
     }
   };
 
+  /** Crea un nuevo programa dentro de la parrilla en Firestore */
   const handleAgregarPrograma = async (datos: Omit<Programa, 'id'>) => {
     if (!usuarioFirebase) return;
     try {
@@ -546,6 +564,7 @@ export default function App() {
     }
   };
 
+  /** Actualiza un programa existente y sincroniza su nombre en la bitácora */
   const handleEditarPrograma = async (actualizado: Programa) => {
     if (!usuarioFirebase) return;
     const relevosAfectados = relevos.filter(
@@ -563,6 +582,7 @@ export default function App() {
     }
   };
 
+  /** Ejecuta la acción confirmada por el coordinador (eliminar o reiniciar datos) */
   const handleEjecutarConfirmacion = async () => {
     if (!confirmacion || !usuarioFirebase) return;
 
@@ -604,6 +624,7 @@ export default function App() {
     }
   };
 
+  /** Restaura una copia de seguridad JSON completa en Firestore */
   const handleRestaurarBackup = async (backup: BackupData) => {
     if (!usuarioFirebase) return;
     try {
@@ -614,6 +635,7 @@ export default function App() {
     }
   };
 
+  /** Guarda un código de motivo de ausencia personalizado creado desde el formulario */
   const handleCrearMotivoPersonalizado = async (
     datos: Omit<MotivoPersonalizado, 'id' | 'esPersonalizado'>
   ) => {
@@ -626,6 +648,7 @@ export default function App() {
     }
   };
 
+  /** Elimina un código de motivo personalizado del catálogo en la nube */
   const handleEliminarMotivoPersonalizado = async (motivoId: string) => {
     if (!usuarioFirebase) return;
     try {
@@ -636,6 +659,7 @@ export default function App() {
     }
   };
 
+  // Textos y estilo del diálogo de confirmación según la acción pendiente
   const datosModalConfirm = useMemo(() => {
     if (!confirmacion) return null;
     if (confirmacion.tipo === 'eliminarRelevo') {
@@ -680,10 +704,12 @@ export default function App() {
     };
   }, [confirmacion]);
 
+  // Propaga errores críticos de Firestore hacia el ErrorBoundary global
   if (firestoreError) {
     throw firestoreError;
   }
 
+  // Pantalla de espera mientras Firebase verifica si existe una sesión activa
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#0B1120] onda-studio-grid flex flex-col items-center justify-center p-6 text-white">
@@ -702,10 +728,12 @@ export default function App() {
     );
   }
 
+  // Si no hay usuario autenticado, muestra el acceso con Google
   if (!usuarioFirebase) {
     return <AuthScreen />;
   }
 
+  // Pantalla de carga inicial mientras se sincronizan las colecciones desde Firestore
   if (cargandoNube || !perfil) {
     return (
       <div className="min-h-screen bg-[#0B1120] onda-studio-grid flex flex-col items-center justify-center p-6 text-white">

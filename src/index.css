@@ -1,5 +1,7 @@
+/* Importación de Tailwind CSS v4 */
 @import "tailwindcss";
 
+/* Variables de diseño, tipografías y estilos base globales de Onda Viva */
 @layer base {
   :root {
     --font-display: 'Barlow Condensed', system-ui, sans-serif;
@@ -9,23 +11,26 @@
     --onda-coral: #f04e2a;
   }
 
+  /* Fuente y paleta base de lectura en modo claro */
   body {
     font-family: var(--font-sans);
     background-color: #f6f7f9;
     color: #0f172a;
   }
 
+  /* Títulos principales con tipografía condensada de cabina */
   h1, h2, .font-display {
     font-family: var(--font-display);
   }
 
+  /* Números monoespaciados alineados para horarios y estadísticas */
   .font-mono-num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
 }
 
-/* Tabular figures across all numeric tables and counters */
+/* Cifras tabulares en todas las tablas y contadores numéricos */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

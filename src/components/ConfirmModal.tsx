@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 
+/** Propiedades del diálogo reutilizable de confirmación para acciones sensibles */
 interface ConfirmModalProps {
   abierto: boolean;
   titulo: string;
@@ -12,6 +13,9 @@ interface ConfirmModalProps {
   onCancelar: () => void;
 }
 
+/**
+ * Modal de confirmación accesible con variantes visuales según el nivel de riesgo.
+ */
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   abierto,
   titulo,
@@ -24,6 +28,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 }) => {
   if (!abierto) return null;
 
+  // Define el color del botón principal según la severidad de la acción
   const btnClasses =
     variante === 'peligro'
       ? 'bg-red-600 hover:bg-red-700 text-white'

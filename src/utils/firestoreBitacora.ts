@@ -42,6 +42,12 @@ import {
   soporteATipoRemuneracion,
 } from './relevoLogic';
 
+/**
+ * Servicio de persistencia en la nube (Firestore) para la bitácora de Onda Viva.
+ * Centraliza la inicialización de cuentas, suscripciones en tiempo real y CRUD en lotes.
+ */
+
+/** Perfil del usuario coordinador almacenado en `users/{uid}` */
 export interface PerfilCoordinador {
   uid: string;
   nombre: string;
@@ -85,8 +91,10 @@ function normalizarMotivoPermiso(rawMotivo: unknown): MotivoRelevo {
   return limpio;
 }
 
+/** Lista de IDs de categorías válidas para validar motivos personalizados */
 const CATEGORIAS_VALIDAS = CATEGORIAS_MOTIVOS_AUSENCIA.map((c) => c.id);
 
+/** Garantiza que la categoría de un motivo pertenezca al catálogo permitido */
 function normalizarCategoriaMotivo(raw: unknown): CategoriaMotivoAusencia {
   if (
     typeof raw === 'string' &&
@@ -97,6 +105,7 @@ function normalizarCategoriaMotivo(raw: unknown): CategoriaMotivoAusencia {
   return 'Permisos, transporte y novedades';
 }
 
+/** Valida el valor por defecto del soporte documental */
 function normalizarSoportePorDefecto(raw: unknown): EstadoSoporte {
   if (raw === 'Si' || raw === 'No' || raw === 'Pendiente') {
     return raw;
@@ -104,8 +113,10 @@ function normalizarSoportePorDefecto(raw: unknown): EstadoSoporte {
   return 'Pendiente';
 }
 
+/** Estados operativos permitidos en las reglas de Firestore */
 const ESTADOS_VALIDOS: EstadoRelevo[] = ['Pendiente', 'Cubierto', 'Sin cubrir'];
 
+/** Limpia un identificador para que sea seguro como ID de documento en Firestore */
 function sanitizarId(rawId: string, prefix = 'id'): string {
   const clean = String(rawId || '')
     .replace(/[^a-zA-Z0-9_-]/g, '_')
@@ -113,14 +124,17 @@ function sanitizarId(rawId: string, prefix = 'id'): string {
   return clean || `${prefix}-${Date.now()}`;
 }
 
+/** Verifica formato YYYY-MM-DD y aplica fecha de respaldo si es inválido */
 function sanitizarFecha(fecha: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : '2026-11-26';
 }
 
+/** Verifica formato HH:mm en 24 horas antes de escribir en Firestore */
 function sanitizarHora(hora: string, fallback = '07:00'): string {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(hora) ? hora : fallback;
 }
 
+/** Limita y depura las entradas del historial de auditoría de un relevo (máx. 50) */
 function sanitizarHistorial(
   historial?: CambioHistorialRelevo[]
 ): CambioHistorialRelevo[] {
@@ -139,6 +153,7 @@ function sanitizarHistorial(
   }));
 }
 
+/** Construye y recorta el payload de un presentador cumpliendo el esquema de Firestore */
 function construirPayloadPresentador(
   uid: string,
   p: Omit<Presentador, 'id'>,
@@ -156,6 +171,7 @@ function construirPayloadPresentador(
   return incluirCreatedAt ? { ...base, createdAt: serverTimestamp() } : base;
 }
 
+/** Construye el payload de un programa incluyendo titulares principales y alternos de pareja */
 function construirPayloadPrograma(
   uid: string,
   prog: Omit<Programa, 'id'>,
@@ -176,6 +192,7 @@ function construirPayloadPrograma(
   return incluirCreatedAt ? { ...base, createdAt: serverTimestamp() } : base;
 }
 
+/** Construye el payload de un código de ausencia personalizado creado por coordinación */
 function construirPayloadMotivoPersonalizado(
   uid: string,
   m: Omit<MotivoPersonalizado, 'id' | 'esPersonalizado'>,
@@ -203,6 +220,7 @@ function construirPayloadMotivoPersonalizado(
   return incluirCreatedAt ? { ...base, createdAt: serverTimestamp() } : base;
 }
 
+/** Construye el payload completo y normalizado de un relevo listo para guardar en Firestore */
 function construirPayloadRelevo(
   uid: string,
   r: Omit<Relevo, 'id'>,
@@ -415,6 +433,7 @@ export async function asegurarPerfilYEspacioCloud(
   return perfil;
 }
 
+/** Actualiza preferencias del coordinador (nombre, si ya vio el tour o su perfil vinculado) */
 export async function actualizarPreferenciasPerfilCloud(
   uid: string,
   cambios: Partial<Pick<PerfilCoordinador, 'nombre' | 'tourVisto' | 'miPresentadorId'>>
@@ -430,6 +449,10 @@ export async function actualizarPreferenciasPerfilCloud(
   }
 }
 
+/**
+ * Suscribe en tiempo real las cuatro colecciones del coordinador en Firestore
+ * (presentadores, programas, relevos y motivos personalizados) y devuelve una función para cancelar todas.
+ */
 export function suscribirEspacioCloud(
   uid: string,
   callbacks: {
@@ -611,6 +634,7 @@ export function suscribirEspacioCloud(
   };
 }
 
+/** Crea un nuevo código de motivo de ausencia personalizado en Firestore */
 export async function crearMotivoPersonalizadoCloud(
   uid: string,
   datos: Omit<MotivoPersonalizado, 'id' | 'esPersonalizado'>
@@ -628,6 +652,7 @@ export async function crearMotivoPersonalizadoCloud(
   }
 }
 
+/** Elimina un código de motivo personalizado creado por coordinación */
 export async function eliminarMotivoPersonalizadoCloud(
   uid: string,
   motivoId: string
@@ -640,6 +665,7 @@ export async function eliminarMotivoPersonalizadoCloud(
   }
 }
 
+/** Registra un nuevo relevo en la colección del coordinador y devuelve su ID */
 export async function crearRelevoCloud(
   uid: string,
   datos: Omit<Relevo, 'id'>
@@ -656,6 +682,8 @@ export async function crearRelevoCloud(
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
+
+/** Actualiza todos los campos editables de un relevo existente junto con su historial */
 
 export async function actualizarRelevoCloud(
   uid: string,
@@ -718,6 +746,7 @@ export async function actualizarRelevoCloud(
   }
 }
 
+/** Cambia rápidamente el estado de cobertura de un relevo (Pendiente / Cubierto / Sin cubrir) */
 export async function cambiarEstadoRelevoCloud(
   uid: string,
   relevoId: string,
@@ -747,6 +776,7 @@ export async function cambiarEstadoRelevoCloud(
   }
 }
 
+/** Elimina permanentemente un relevo de la bitácora en Firestore */
 export async function eliminarRelevoCloud(
   uid: string,
   relevoId: string
@@ -759,6 +789,7 @@ export async function eliminarRelevoCloud(
   }
 }
 
+/** Agrega un nuevo presentador al equipo en Firestore */
 export async function crearPresentadorCloud(
   uid: string,
   datos: Omit<Presentador, 'id'>,
@@ -776,6 +807,7 @@ export async function crearPresentadorCloud(
   }
 }
 
+/** Actualiza un presentador y propaga el cambio de nombre en sus relevos históricos */
 export async function actualizarPresentadorCloud(
   uid: string,
   actualizado: Presentador,
@@ -811,6 +843,7 @@ export async function actualizarPresentadorCloud(
   }
 }
 
+/** Elimina un presentador y limpia sus referencias como titular en los programas afectados */
 export async function eliminarPresentadorCloud(
   uid: string,
   presentadorId: string,
@@ -840,6 +873,7 @@ export async function eliminarPresentadorCloud(
   }
 }
 
+/** Agrega un nuevo programa a la parrilla en Firestore */
 export async function crearProgramaCloud(
   uid: string,
   datos: Omit<Programa, 'id'>
@@ -856,6 +890,7 @@ export async function crearProgramaCloud(
   }
 }
 
+/** Actualiza un programa y sincroniza su nombre en los relevos existentes relacionados */
 export async function actualizarProgramaCloud(
   uid: string,
   actualizado: Programa,
@@ -887,6 +922,7 @@ export async function actualizarProgramaCloud(
   }
 }
 
+/** Elimina un programa de la parrilla en Firestore */
 export async function eliminarProgramaCloud(
   uid: string,
   programaId: string
@@ -899,6 +935,7 @@ export async function eliminarProgramaCloud(
   }
 }
 
+/** Borra todos los relevos de la bitácora del usuario manteniendo el equipo y la parrilla */
 export async function borrarTodosRelevosCloud(uid: string): Promise<void> {
   const path = `users/${uid}/relevos`;
   try {
@@ -912,6 +949,7 @@ export async function borrarTodosRelevosCloud(uid: string): Promise<void> {
   }
 }
 
+/** Reemplaza por completo presentadores, programas, relevos y motivos en Firestore por lotes */
 export async function reemplazarCatalogoYRelevosCloud(
   uid: string,
   presentadores: Presentador[],
@@ -1034,6 +1072,7 @@ export async function reemplazarCatalogoYRelevosCloud(
   }
 }
 
+/** Restaura una copia de seguridad JSON completa en la nube del usuario */
 export async function restaurarBackupCloud(
   uid: string,
   backup: BackupData

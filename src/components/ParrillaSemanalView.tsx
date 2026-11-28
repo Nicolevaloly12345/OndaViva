@@ -27,6 +27,7 @@ import {
 } from '../utils/relevoLogic';
 import { StatusBadge } from './StatusBadge';
 
+/** Propiedades de la vista semanal de parrilla de programación */
 interface ParrillaSemanalViewProps {
   programas: Programa[];
   presentadores: Presentador[];
@@ -42,12 +43,14 @@ interface ParrillaSemanalViewProps {
   onAbrirDisponibilidad: () => void;
 }
 
+/** Representa una fila horaria de una hora en la tabla semanal */
 interface FranjaHoraria {
   clave: string;
   horaInicio: string;
   horaFin: string;
 }
 
+/** Franjas base de la emisora (7:00 a. m. a 5:00 p. m.) para mostrar la parrilla sin huecos */
 const FRANJAS_BASE: FranjaHoraria[] = [
   { clave: '07:00', horaInicio: '07:00', horaFin: '08:00' },
   { clave: '08:00', horaInicio: '08:00', horaFin: '09:00' },
@@ -139,11 +142,13 @@ export const ParrillaSemanalView: React.FC<ParrillaSemanalViewProps> = ({
     );
   }, [programasOrdenados]);
 
+  // Franjas pertenecientes a la tarde para calcular el rowspan del cierre sabatino
   const franjasTarde = useMemo(
     () => franjasVisibles.filter((f) => timeToMinutes(f.horaInicio) >= 12 * 60),
     [franjasVisibles]
   );
 
+  // Detecta si algún programa agregado manualmente emite el sábado en la tarde
   const hayProgramaSabadoTarde = useMemo(
     () =>
       programasOrdenados.some(
@@ -155,6 +160,7 @@ export const ParrillaSemanalView: React.FC<ParrillaSemanalViewProps> = ({
 
   const primeraFranjaTardeClave = franjasTarde[0]?.clave ?? '';
 
+  /** Desplaza la semana visible hacia atrás o adelante sumando o restando días */
   const cambiarSemana = (deltaDias: number) => {
     const d = parseISODateLocal(fechaBase);
     setFechaBase(addDaysISO(d, deltaDias));

@@ -56,6 +56,7 @@ import {
 } from '../utils/whatsappReport';
 import { StatusBadge } from './StatusBadge';
 
+/** Propiedades de la vista principal de la bitácora y sus acciones rápidas */
 interface BitacoraViewProps {
   relevos: Relevo[];
   presentadores: Presentador[];
@@ -75,6 +76,7 @@ interface BitacoraViewProps {
   onIrAGraficasYPDF: () => void;
 }
 
+/** Opciones de pestañas rápidas para filtrar la bitácora por estado */
 const ESTADOS_FILTRO: ('Todos' | EstadoRelevo)[] = [
   'Todos',
   'Pendiente',
@@ -82,6 +84,7 @@ const ESTADOS_FILTRO: ('Todos' | EstadoRelevo)[] = [
   'Sin cubrir',
 ];
 
+/** Normaliza nombres eliminando tildes y mayúsculas para emparejar con la cuenta del usuario */
 function normalizarNombre(texto: string): string {
   return texto
     .toLowerCase()
@@ -90,6 +93,7 @@ function normalizarNombre(texto: string): string {
     .trim();
 }
 
+/** Formatea marcas de tiempo ISO del historial de auditoría en formato local legible */
 function formatearFechaHoraAudit(iso: string): string {
   try {
     return new Date(iso).toLocaleString('es-CO', {
@@ -129,6 +133,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
   const [periodoParte, setPeriodoParte] = useState<PeriodoParteWhatsApp>('hoy');
   const [parteCopiado, setParteCopiado] = useState(false);
 
+  // Detecta el presentador vinculado a la sesión actual (guardado o por coincidencia de nombre)
   const presentadorAutoMatch = useMemo(() => {
     if (miPresentadorId) {
       const guardado = presentadores.find((p) => p.id === miPresentadorId);
@@ -145,6 +150,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
     presentadorAutoMatch && filtros.presentadorId === presentadorAutoMatch.id
   );
 
+  /** Activa o desactiva el filtro "Mis turnos", o abre el selector si aún no hay perfil asociado */
   const handleToggleMisTurnos = () => {
     if (presentadorAutoMatch) {
       onCambiarFiltros({
@@ -157,6 +163,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
     }
   };
 
+  /** Copia al portapapeles un aviso puntual de relevo listo para enviar por chat */
   const handleCopiarMensaje = async (r: Relevo) => {
     const horario = formatearRangoHorario(r.horaInicio, r.horaFin);
     const fechaTxt = formatearFechaLarga(r.fecha);
@@ -203,6 +210,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
     [periodoParte, relevos, relevosFiltrados, usuarioNombre]
   );
 
+  /** Copia al portapapeles el resumen consolidado de WhatsApp para el periodo seleccionado */
   const handleCopiarParteWhatsApp = async () => {
     try {
       await navigator.clipboard.writeText(parteWhatsApp.texto);
@@ -231,6 +239,7 @@ export const BitacoraView: React.FC<BitacoraViewProps> = ({
     filtros.fechaDesde !== '' ||
     filtros.fechaHasta !== '';
 
+  /** Restablece todos los filtros de búsqueda de la bitácora a su estado inicial */
   const limpiarFiltros = () => {
     onCambiarFiltros({
       busqueda: '',

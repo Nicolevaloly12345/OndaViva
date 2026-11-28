@@ -17,8 +17,10 @@ import {
   ordenarRelevosRecientePrimero,
 } from './relevoLogic';
 
+/** Periodos disponibles para generar el parte rápido de WhatsApp */
 export type PeriodoParteWhatsApp = 'hoy' | 'semana' | 'filtrado';
 
+/** Estructura del parte generado junto con sus contadores de resumen */
 export interface ResultadoParteWhatsApp {
   texto: string;
   tituloPeriodo: string;
@@ -29,6 +31,10 @@ export interface ResultadoParteWhatsApp {
   soportesPendientes: number;
 }
 
+/**
+ * Construye el texto formateado con negritas de WhatsApp para compartir el parte
+ * operativo del día, de la semana en curso o de la vista actualmente filtrada.
+ */
 export function generarParteWhatsApp(params: {
   tipo: PeriodoParteWhatsApp;
   relevosTodos: Relevo[];
@@ -41,6 +47,8 @@ export function generarParteWhatsApp(params: {
 
   let seleccionados: Relevo[] = [];
   let tituloPeriodo = '';
+
+  // Selecciona y ordena los relevos según el corte solicitado (hoy, semana o filtro activo)
 
   if (tipo === 'hoy') {
     seleccionados = ordenarRelevosRecientePrimero(
@@ -59,6 +67,7 @@ export function generarParteWhatsApp(params: {
     tituloPeriodo = 'Vista filtrada de bitácora';
   }
 
+  // Clasifica las novedades por estado de cobertura y pendientes de soporte
   const cubiertos = seleccionados.filter((r) => r.estado === 'Cubierto');
   const pendientes = seleccionados.filter((r) => r.estado === 'Pendiente');
   const sinCubrir = seleccionados.filter((r) => r.estado === 'Sin cubrir');
@@ -66,6 +75,7 @@ export function generarParteWhatsApp(params: {
     (r) => obtenerEstadoSoporte(r) === 'Pendiente'
   );
 
+  // Encabezado del mensaje con formato compatible con WhatsApp (*negrita*)
   const lineas: string[] = [
     '*ONDA VIVA · PARTE DE CABINA Y RELEVOS*',
     `Periodo: ${tituloPeriodo}`,
@@ -77,6 +87,7 @@ export function generarParteWhatsApp(params: {
   if (seleccionados.length === 0) {
     lineas.push('', 'Sin novedades de relevo registradas en este periodo. Programación normal al aire.');
   } else {
+    // Bloque prioritario: turnos que todavía necesitan reemplazo
     if (pendientes.length > 0 || sinCubrir.length > 0) {
       lineas.push('', '*ATENCIÓN PRIORITARIA (Pendientes / Sin cubrir):*');
       for (const r of [...pendientes, ...sinCubrir]) {
@@ -87,6 +98,7 @@ export function generarParteWhatsApp(params: {
       }
     }
 
+    // Bloque informativo: relevos ya confirmados con reemplazo y estado de pago
     if (cubiertos.length > 0) {
       lineas.push('', '*RELEVOS CUBIERTOS:*');
       for (const r of cubiertos) {
@@ -97,6 +109,8 @@ export function generarParteWhatsApp(params: {
         );
       }
     }
+
+    // Recordatorio final de soportes médicos o documentales pendientes por entregar
 
     if (soportesPendientes.length > 0) {
       lineas.push(

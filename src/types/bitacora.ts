@@ -16,6 +16,7 @@ export type CategoriaMotivoAusencia =
   | 'Licencias y calamidad'
   | 'Permisos, transporte y novedades';
 
+/** Lista descriptiva de categorías usada en el acordeón del selector de motivos */
 export const CATEGORIAS_MOTIVOS_AUSENCIA: {
   id: CategoriaMotivoAusencia;
   descripcion: string;
@@ -156,6 +157,7 @@ export const CATALOGO_MOTIVOS_AUSENCIA = [
   },
 ] as const;
 
+/** Lista ordenada de los nombres oficiales de motivos de ausencia */
 export const MOTIVOS_AUSENCIA = [
   'Afección vocal / Disfonía',
   'Incapacidad médica general',
@@ -174,7 +176,9 @@ export const MOTIVOS_AUSENCIA = [
 /** Alias mantenido para compatibilidad interna */
 export const MOTIVOS_PERMISO = MOTIVOS_AUSENCIA;
 
+/** Nombre literal de cualquiera de los 12 motivos oficiales */
 export type MotivoOficial = (typeof MOTIVOS_AUSENCIA)[number];
+/** Motivo oficial o código personalizado creado por la coordinación */
 export type MotivoRelevo = MotivoOficial | (string & {});
 
 /** Clasificación salarial derivada del soporte para evaluación de nómina en RR. HH. */

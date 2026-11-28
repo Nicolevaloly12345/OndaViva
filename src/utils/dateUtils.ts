@@ -2,6 +2,7 @@
  * Utilidades de fecha y hora en tiempo local (evita desfases por zona horaria UTC).
  */
 
+/** Nombres completos de los meses del año en español para formatear fechas */
 const MESES_ES = [
   'enero',
   'febrero',
@@ -17,6 +18,7 @@ const MESES_ES = [
   'diciembre',
 ];
 
+/** Nombres de los días de la semana en español (índice 0 = domingo) */
 const DIAS_ES = [
   'domingo',
   'lunes',
@@ -260,6 +262,7 @@ export function validarHorarioTradicional(
   horaInicio: string,
   horaFin: string
 ): { valido: boolean; mensaje?: string } {
+  // Si falta algún dato aún no se marca error de rango horario
   if (!fechaISO || !horaInicio || !horaFin) {
     return { valido: true };
   }
@@ -270,6 +273,7 @@ export function validarHorarioTradicional(
   const min12 = 12 * 60;
   const min17 = 17 * 60;
 
+  // Regla 1: los domingos no hay franja de emisión tradicional
   if (day === 0) {
     return {
       valido: false,
@@ -278,6 +282,7 @@ export function validarHorarioTradicional(
     };
   }
 
+  // Regla 2: los sábados la jornada cierra al mediodía (12:00 p. m.)
   if (day === 6) {
     if (minIni < min07 || minFin > min12) {
       return {
@@ -289,6 +294,7 @@ export function validarHorarioTradicional(
     return { valido: true };
   }
 
+  // Regla 3: de lunes a viernes la jornada tradicional va de 7:00 a. m. a 5:00 p. m.
   if (minIni < min07 || minFin > min17) {
     return {
       valido: false,
@@ -315,11 +321,13 @@ export function validarHorarioProgramaTradicional(
   const min12 = 12 * 60;
   const min17 = 17 * 60;
 
+  // Detecta si el programa también se transmite los sábados o solo entre semana
   const emiteSabado = programaEmiteEnDia(diasTexto, 6);
   const emiteEntreSemana = [1, 2, 3, 4, 5].some((d) =>
     programaEmiteEnDia(diasTexto, d)
   );
 
+  // Ningún programa de la parrilla base puede abrir antes de las 7:00 a. m. ni pasar de 5:00 p. m.
   if (minIni < min07 || minFin > min17) {
     return {
       valido: false,
@@ -328,6 +336,7 @@ export function validarHorarioProgramaTradicional(
     };
   }
 
+  // Si incluye emisión sabatina, no puede terminar después de las 12:00 p. m.
   if (emiteSabado && minFin > min12) {
     return {
       valido: false,

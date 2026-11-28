@@ -1,11 +1,16 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 
+/** Estado interno del capturador de errores de React */
 interface ErrorBoundaryState {
   hasError: boolean;
   message: string;
 }
 
+/**
+ * Límite de error global que evita pantallas en blanco si falla la sincronización
+ * o ocurre una excepción de renderizado, ofreciendo recargar la aplicación.
+ */
 export class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState
@@ -15,6 +20,7 @@ export class ErrorBoundary extends React.Component<
     this.state = { hasError: false, message: '' };
   }
 
+  /** Actualiza el estado para mostrar la tarjeta de recuperación ante un error */
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,

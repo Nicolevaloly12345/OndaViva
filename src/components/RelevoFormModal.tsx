@@ -60,6 +60,7 @@ import {
   validarRelevo,
 } from '../utils/relevoLogic';
 
+/** Propiedades recibidas por el modal de creación/edición de relevos */
 interface RelevoFormModalProps {
   abierto: boolean;
   relevoEditar: Relevo | null;
@@ -86,12 +87,14 @@ interface RelevoFormModalProps {
   onCerrar: () => void;
 }
 
+/** Opciones disponibles para el estado operativo del turno */
 const ESTADOS: { valor: EstadoRelevo; etiqueta: string; ayuda: string }[] = [
   { valor: 'Pendiente', etiqueta: 'Pendiente', ayuda: 'Aún sin relevo asignado' },
   { valor: 'Cubierto', etiqueta: 'Cubierto', ayuda: 'Otro presentador toma el micrófono' },
   { valor: 'Sin cubrir', etiqueta: 'Sin cubrir', ayuda: 'No salió al aire' },
 ];
 
+/** Opciones de soporte documental para definir el pago en nómina de RR. HH. */
 const OPCIONES_SOPORTE: {
   valor: EstadoSoporte;
   titulo: string;
@@ -101,22 +104,22 @@ const OPCIONES_SOPORTE: {
 }[] = [
   {
     valor: 'Si',
-    titulo: 'Sí · Tiene soporte',
+    titulo: 'Presenta soporte',
     subtitulo: 'Sí se le paga normal en nómina',
     icono: <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />,
     claseActivo: 'border-emerald-700 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-700/20',
   },
   {
     valor: 'No',
-    titulo: 'No · Sin soporte',
+    titulo: 'No presenta soporte',
     subtitulo: 'No se le paga este turno (evaluar descuento)',
     icono: <XCircle className="h-4 w-4 text-red-700 shrink-0" />,
     claseActivo: 'border-red-700 bg-red-50 text-red-950 ring-1 ring-red-700/20',
   },
   {
     valor: 'Pendiente',
-    titulo: 'Pendiente · Por entregar',
-    subtitulo: 'Soporte pendiente · pago en revisión',
+    titulo: 'Pendiente por entregar soporte',
+    subtitulo: 'Soporte pendiente, pago en revisión',
     icono: <Clock className="h-4 w-4 text-amber-700 shrink-0" />,
     claseActivo: 'border-amber-600 bg-amber-50 text-amber-950 ring-1 ring-amber-600/20',
   },
@@ -135,6 +138,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
   onGuardar,
   onCerrar,
 }) => {
+  // Estados locales del formulario (datos 1 al 8 de la ficha de relevo)
   const [fecha, setFecha] = useState(() => toISODateLocal(new Date()));
   const [programaId, setProgramaId] = useState('');
   const [programaNombreManual, setProgramaNombreManual] = useState('');
@@ -142,11 +146,8 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
   const [horaFin, setHoraFin] = useState('08:00');
   const [titularId, setTitularId] = useState('');
   const [relevoId, setRelevoId] = useState('');
-  const [motivo, setMotivo] = useState<MotivoRelevo>('Afección vocal / Disfonía');
-  const [motivoDesplegado, setMotivoDesplegado] = useState(false);
-  const [categoriaAbierta, setCategoriaAbierta] = useState<CategoriaMotivoAusencia | null>(
-    'Salud y atención médica'
-  );
+  const [motivo, setMotivo] = useState<MotivoRelevo>('');
+  const [categoriaAbierta, setCategoriaAbierta] = useState<CategoriaMotivoAusencia | null>(null);
   const [estadoSoporte, setEstadoSoporte] = useState<EstadoSoporte>('Pendiente');
   const [estado, setEstado] = useState<EstadoRelevo>('Pendiente');
   const [observaciones, setObservaciones] = useState('');
@@ -166,11 +167,13 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
   const [errorNuevoCodigo, setErrorNuevoCodigo] = useState('');
   const [guardandoCodigo, setGuardandoCodigo] = useState(false);
 
+  // Combina el catálogo oficial de motivos con los códigos personalizados guardados por la coordinación
   const catalogoCompleto = useMemo(
     () => combinarCatalogoMotivos(motivosPersonalizados),
     [motivosPersonalizados]
   );
 
+  // Inicializa o reinicia los campos del formulario cada vez que se abre el modal
   useEffect(() => {
     if (!abierto) return;
 
@@ -197,7 +200,6 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       setMotivo(relevoEditar.motivo);
       const itemEditar = catalogoCompleto.find((m) => m.motivo === relevoEditar.motivo);
       setCategoriaAbierta(itemEditar?.categoria ?? 'Salud y atención médica');
-      setMotivoDesplegado(false);
       setEstadoSoporte(obtenerEstadoSoporte(relevoEditar));
       setEstado(relevoEditar.estado);
       setObservaciones(relevoEditar.observaciones);
@@ -236,11 +238,10 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
           (presentadores[0]?.id ?? '')
       );
       setRelevoId(prellenado?.relevoId || '');
-      const motivoInicial: MotivoRelevo = 'Afección vocal / Disfonía';
-      setMotivo(motivoInicial);
-      setCategoriaAbierta('Salud y atención médica');
-      setMotivoDesplegado(false);
-      setEstadoSoporte(soportePorDefectoDeMotivo(motivoInicial, catalogoCompleto));
+      // En un registro nuevo no se preselecciona ningún motivo hasta que el usuario lo elija
+      setMotivo('');
+      setCategoriaAbierta(null);
+      setEstadoSoporte('Pendiente');
       setEstado(prellenado?.relevoId ? 'Cubierto' : 'Pendiente');
       setObservaciones('');
       setErroresSubmit([]);
@@ -248,6 +249,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     }
   }, [abierto, relevoEditar, prellenado, programas, presentadores, catalogoCompleto]);
 
+  // Obtiene el programa seleccionado, día de la semana y titulares/pareja correspondientes
   const programaSeleccionado = useMemo(
     () => programas.find((p) => p.id === programaId),
     [programas, programaId]
@@ -266,6 +268,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     [programaSeleccionado, diaSemanaSeleccionado]
   );
 
+  // Identifica al compañero de pareja que permanece en cabina cuando el programa es en dúo
   const companeroParejaId = useMemo(
     () =>
       obtenerCompaneroPareja(
@@ -286,6 +289,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       ? programaNombreManual.trim()
       : programaSeleccionado?.nombre || '';
 
+  /** Al cambiar la fecha, actualiza el titular sugerido si el programa rota equipo Lun/Mié/Vie vs Mar/Jue */
   const handleCambioFecha = (nuevaFecha: string) => {
     setFecha(nuevaFecha);
     if (!relevoEditar && programaSeleccionado && nuevaFecha) {
@@ -301,6 +305,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     }
   };
 
+  /** Al elegir un programa del catálogo, rellena automáticamente horario y titular habitual */
   const handleCambioPrograma = (nuevoProgId: string) => {
     setProgramaId(nuevoProgId);
     const prog = programas.find((p) => p.id === nuevoProgId);
@@ -318,6 +323,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     }
   };
 
+  /** Actualiza el estado del relevo y limpia el reemplazo si deja de estar Cubierto */
   const handleCambioEstado = (nuevoEstado: EstadoRelevo) => {
     setEstado(nuevoEstado);
     if (nuevoEstado !== 'Cubierto') {
@@ -325,6 +331,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     }
   };
 
+  // Validación en vivo de reglas (campos requeridos, tope 3/semana, horario tradicional y choques)
   const validacionLive = useMemo(
     () =>
       validarRelevo(
@@ -337,6 +344,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
           titularId,
           relevoId,
           estado,
+          motivo,
         },
         relevosExistentes
       ),
@@ -349,10 +357,12 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       titularId,
       relevoId,
       estado,
+      motivo,
       relevosExistentes,
     ]
   );
 
+  // Calcula los mejores candidatos disponibles excluyendo al titular, su pareja y quienes superan 3/semana
   const sugerencias = useMemo(() => {
     if (!fecha || !horaInicio || !horaFin || !titularId) return [];
     return sugerirRelevosDisponibles(presentadores, programas, relevosExistentes, {
@@ -377,6 +387,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     relevoId,
   ]);
 
+  // Verifica si el presentador elegido como relevo tiene su propio programa al aire en la misma hora
   const choqueProgramaPropio = useMemo(() => {
     if (estado !== 'Cubierto' || !relevoId || !fecha || !horaInicio || !horaFin) {
       return null;
@@ -392,6 +403,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     );
   }, [estado, relevoId, fecha, horaInicio, horaFin, programas]);
 
+  // Datos derivados de semana, duración del turno y cumplimiento de horario tradicional
   const semanaInfo = useMemo(() => getSemanaRango(fecha), [fecha]);
   const duracion = useMemo(
     () => calcularDuracionHoras(horaInicio, horaFin),
@@ -403,25 +415,14 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     [fecha, horaInicio, horaFin]
   );
 
+  /** Aplica una sugerencia de relevo y cambia el estado automáticamente a Cubierto */
   const handleAplicarSugerencia = (idPresentador: string) => {
     setRelevoId(idPresentador);
     setEstado('Cubierto');
     setErroresSubmit([]);
   };
 
-  const motivoActualInfo = useMemo(() => {
-    const encontrado = catalogoCompleto.find((item) => item.motivo === motivo);
-    if (encontrado) return encontrado;
-    return {
-      codigo: relevoEditar?.motivoCodigo || 'PERS',
-      motivo,
-      categoria: 'Permisos, transporte y novedades' as CategoriaMotivoAusencia,
-      cuandoUsarlo: 'Código personalizado agregado por la coordinación.',
-      soportePorDefecto: 'Pendiente' as EstadoSoporte,
-      esPersonalizado: true,
-    };
-  }, [catalogoCompleto, motivo, relevoEditar?.motivoCodigo]);
-
+  /** Devuelve el icono representativo de cada categoría del catálogo de motivos */
   const iconoCategoria = (categoria: CategoriaMotivoAusencia) => {
     switch (categoria) {
       case 'Salud y atención médica':
@@ -435,7 +436,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     }
   };
 
-  /** Al seleccionar un motivo dentro de una categoría, actualiza soporte sugerido y cierra el desplegable */
+  /** Al seleccionar un motivo dentro de una categoría, actualiza el soporte sugerido */
   const handleSeleccionarMotivo = (nuevoMotivo: MotivoRelevo) => {
     setMotivo(nuevoMotivo);
     const info = catalogoCompleto.find((item) => item.motivo === nuevoMotivo);
@@ -445,7 +446,6 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     if (!relevoEditar) {
       setEstadoSoporte(soportePorDefectoDeMotivo(nuevoMotivo, catalogoCompleto));
     }
-    setMotivoDesplegado(false);
   };
 
   /** Guarda un nuevo código personalizado creado por la coordinadora */
@@ -498,7 +498,6 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
       setCategoriaAbierta(nuevaCategoria);
       setEstadoSoporte(nuevoSoporteDefecto);
       setMostrandoNuevoCodigo(false);
-      setMotivoDesplegado(false);
       setNuevoCodigo('');
       setNuevoMotivoNombre('');
       setNuevoCuandoUsarlo('');
@@ -507,6 +506,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
     }
   };
 
+  /** Valida el formulario completo de relevo y envía los datos para guardar en la nube */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validacionLive.valido) {
@@ -977,7 +977,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                   6. Motivo de ausencia <span className="text-orange-600">*</span>
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Despliega el selector para ver las categorías o añade un nuevo código personalizado si la coordinación lo requiere.
+                  Elige una categoría para ver sus opciones o añade un nuevo código personalizado si la coordinación lo requiere.
                 </p>
               </div>
               {onCrearMotivoPersonalizado && (
@@ -1059,7 +1059,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                       htmlFor="nuevo-motivo-categoria"
                       className="block text-[11px] font-semibold text-slate-700"
                     >
-                      Categoría donde aparecerá
+                      Define la categoría donde aparecerá
                     </label>
                     <select
                       id="nuevo-motivo-categoria"
@@ -1092,9 +1092,9 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                       }
                       className="mt-1 w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-orange-600 focus:outline-none"
                     >
-                      <option value="Si">Sí tiene soporte (Sí se paga)</option>
-                      <option value="Pendiente">Pendiente (Por verificar)</option>
-                      <option value="No">Sin soporte (No se paga)</option>
+                      <option value="Si">Presenta soporte (Sí se paga)</option>
+                      <option value="Pendiente">Pendiente por entregar soporte (Por verificar)</option>
+                      <option value="No">No presenta soporte (No se paga)</option>
                     </select>
                   </div>
                 </div>
@@ -1141,46 +1141,19 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
               </div>
             )}
 
-            {/* Desplegable principal: muestra el motivo elegido y abre las categorías al hacer clic */}
+            {/* Lista directa de categorías colapsables visibles por defecto */}
             <div className="rounded-xl border border-slate-300 bg-white overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={motivoDesplegado}
-                onClick={() => setMotivoDesplegado((prev) => !prev)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-slate-50"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-block rounded bg-orange-600 px-2 py-0.5 font-mono-num text-[11px] font-bold text-white">
-                      {obtenerCodigoMotivo(
-                        motivo,
-                        catalogoCompleto,
-                        relevoEditar?.motivoCodigo
-                      )}
-                    </span>
-                    <span className="text-sm font-bold text-slate-900">{motivo}</span>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                      {motivoActualInfo.categoria}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {motivoActualInfo.cuandoUsarlo}
-                  </p>
-                </div>
+              <div className="px-4 py-3.5 space-y-0.5">
+                <p className="text-xs font-bold text-slate-900">
+                  Código (define la categoría)
+                </p>
+                <p className="text-xs text-slate-500">
+                  Haz clic en una categoría para desplegar sus motivos y seleccionar el código correspondiente.
+                </p>
+              </div>
 
-                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
-                  {motivoDesplegado ? 'Ocultar lista' : 'Cambiar motivo'}
-                  <ChevronDown
-                    className={`h-4 w-4 text-slate-500 transition-transform ${
-                      motivoDesplegado ? 'rotate-180' : ''
-                    }`}
-                  />
-                </span>
-              </button>
-
-              {/* Panel desplegable dividido en categorías colapsables */}
-              {motivoDesplegado && (
-                <div className="border-t border-slate-200 bg-slate-50/70 p-3 space-y-2">
+              {/* Contenedor siempre visible con las 4 categorías colapsables */}
+              <div className="border-t border-slate-200 bg-slate-50/70 p-3 space-y-2">
                   {CATEGORIAS_MOTIVOS_AUSENCIA.map((cat) => {
                     const itemsCategoria = catalogoCompleto.filter(
                       (item) => item.categoria === cat.id
@@ -1342,19 +1315,18 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                     </button>
                   )}
                 </div>
-              )}
             </div>
 
-            {/* Selector debajo del motivo: ¿Tiene soporte? (define si se le paga o no) */}
+            {/* Selector debajo del motivo: Información para el área de Recursos Humanos (nómina) */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-2.5">
               <div className="flex items-center gap-2">
                 <FileCheck2 className="h-4 w-4 text-orange-600 shrink-0" />
                 <div>
                   <span className="block text-xs font-bold text-slate-900">
-                    ¿Tiene soporte? (define si se le paga o no en nómina)
+                    Información para el área de Recursos Humanos (nómina)
                   </span>
                   <span className="block text-[11px] text-slate-500">
-                    Elige si el titular presentó soporte válido para el pago, no tiene soporte o quedó pendiente por entregar.
+                    Elige si el titular presentó soporte válido para el pago, no presentó soporte o quedó pendiente por entregar.
                   </span>
                 </div>
               </div>

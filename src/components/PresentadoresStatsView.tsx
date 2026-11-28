@@ -22,6 +22,7 @@ import {
   obtenerTodosTitularesPrograma,
 } from '../utils/relevoLogic';
 
+/** Propiedades de la vista de equipo, equidad y administración de catálogos */
 interface PresentadoresStatsViewProps {
   presentadores: Presentador[];
   programas: Programa[];
@@ -34,6 +35,7 @@ interface PresentadoresStatsViewProps {
   onSolicitarEliminarPrograma: (programa: Programa) => void;
 }
 
+/** Subpestañas disponibles dentro de Equipo y Equidad */
 type SubTab = 'equidad' | 'presentadores' | 'programas';
 
 /**
@@ -78,11 +80,13 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
   const hoyISO = toISODateLocal(new Date());
   const semanaActual = getSemanaRango(hoyISO);
 
+  // Calcula métricas de relevos hechos, recibidos y saldo de equidad por cada presentador
   const estadisticas = useMemo(
     () => calcularEstadisticasPresentadores(presentadores, relevos, hoyISO),
     [presentadores, relevos, hoyISO]
   );
 
+  // Índice rápido que relaciona a cada presentador con los programas donde es titular (solo o en pareja)
   const programasPorTitular = useMemo(() => {
     const mapa = new Map<string, Programa[]>();
     for (const prog of programas) {
@@ -96,6 +100,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     return mapa;
   }, [programas]);
 
+  // Verifica cuántos presentadores activos están trabajando al aire (titulares o relevando)
   const presentadoresTrabajando = useMemo(() => {
     const activos = presentadores.filter((p) => p.activo);
     const trabajando = activos.filter((p) => {
@@ -121,6 +126,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     };
   }, [estadisticas]);
 
+  // Aplica filtros de búsqueda y estado de descanso semanal junto con el orden elegido
   const statsFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     const lista = estadisticas.filter((s) => {
@@ -153,6 +159,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     });
   }, [estadisticas, busqueda, filtroDescanso, orden]);
 
+  /** Guarda un presentador nuevo o actualiza el que se encuentra en edición */
   const handleSubmitPresentador = (e: React.FormEvent) => {
     e.preventDefault();
     if (!presNombre.trim()) return;
@@ -176,6 +183,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     setPresActivo(true);
   };
 
+  /** Carga los datos de un presentador existente en el formulario lateral para editarlo */
   const iniciarEdicionPresentador = (p: Presentador) => {
     setEditPresId(p.id);
     setPresNombre(p.nombre);
@@ -183,11 +191,13 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     setPresActivo(p.activo);
   };
 
+  // Valida que la franja del programa cumpla los límites tradicionales (Lun-Vie 7-5 / Sáb 7-12)
   const validacionProg = useMemo(
     () => validarHorarioProgramaTradicional(progDias, progInicio, progFin),
     [progDias, progInicio, progFin]
   );
 
+  /** Crea o actualiza un programa en la parrilla con su equipo titular o pareja */
   const handleSubmitPrograma = (e: React.FormEvent) => {
     e.preventDefault();
     if (!progNombre.trim() || progFin <= progInicio || !validacionProg.valido) return;
@@ -220,6 +230,7 @@ export const PresentadoresStatsView: React.FC<PresentadoresStatsViewProps> = ({
     setProgAlternoSecundario('');
   };
 
+  /** Carga un programa existente en el formulario para modificar horarios o titulares */
   const iniciarEdicionPrograma = (prog: Programa) => {
     setEditProgId(prog.id);
     setProgNombre(prog.nombre);

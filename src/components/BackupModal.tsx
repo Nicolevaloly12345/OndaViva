@@ -17,6 +17,7 @@ import {
 import { parsearBackupJSON } from '../utils/relevoLogic';
 import { toISODateLocal } from '../utils/dateUtils';
 
+/** Propiedades del modal de copia de seguridad y restauración */
 interface BackupModalProps {
   abierto: boolean;
   presentadores: Presentador[];
@@ -29,6 +30,10 @@ interface BackupModalProps {
   onCerrar: () => void;
 }
 
+/**
+ * Modal de respaldo de datos: permite exportar un archivo JSON completo,
+ * restaurar una copia previa o reiniciar la bitácora.
+ */
 export const BackupModal: React.FC<BackupModalProps> = ({
   abierto,
   presentadores,
@@ -46,6 +51,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
 
   if (!abierto) return null;
 
+  /** Serializa presentadores, programas, relevos y motivos personalizados a un JSON descargable */
   const handleDescargarBackup = () => {
     const payload: BackupData = {
       version: 1,
@@ -68,6 +74,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  /** Lee y valida la estructura de un archivo .json seleccionado por la coordinación */
   const handleSeleccionarArchivo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorArchivo('');
     setArchivoListo(null);

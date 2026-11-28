@@ -35,6 +35,7 @@ export function exportarRelevosCSV(
   relevos: Relevo[],
   nombreArchivo = 'onda-viva-relevos'
 ): void {
+  // Definición de las columnas que aparecerán en la primera fila del archivo CSV
   const encabezados = [
     'Fecha',
     'Día',
@@ -53,6 +54,7 @@ export function exportarRelevosCSV(
     'Observaciones',
   ];
 
+  // Convierte cada relevo en una fila con sus valores calculados y escapados para CSV
   const filas = relevos.map((r) => {
     const duracion = calcularDuracionHoras(r.horaInicio, r.horaFin);
     const soporte = obtenerEstadoSoporte(r);
@@ -85,6 +87,7 @@ export function exportarRelevosCSV(
       '\r\n'
     );
 
+  // Crea un enlace temporal en memoria para disparar la descarga directa en el navegador
   const blob = new Blob([contenidoCSV], {
     type: 'text/csv;charset=utf-8;',
   });

@@ -24,6 +24,7 @@ import {
   obtenerTitularesProgramaEnDia,
 } from '../utils/relevoLogic';
 
+/** Datos prellenados que se envían al formulario al asignar un reemplazo desde el simulador */
 export interface PrellenadoTurno {
   fecha: string;
   programaId: string;
@@ -33,6 +34,7 @@ export interface PrellenadoTurno {
   relevoId?: string;
 }
 
+/** Propiedades del modal simulador de disponibilidad de presentadores */
 interface BuscadorDisponibilidadModalProps {
   abierto: boolean;
   presentadores: Presentador[];
@@ -42,6 +44,10 @@ interface BuscadorDisponibilidadModalProps {
   onCerrar: () => void;
 }
 
+/**
+ * Simulador "¿Quién puede cubrir este turno?": evalúa en tiempo real qué presentadores
+ * están libres para una fecha y franja horaria respetando tope 3/3, parejas y choques.
+ */
 export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalProps> = ({
   abierto,
   presentadores,
@@ -58,6 +64,7 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
   const [filtroNombre, setFiltroNombre] = useState('');
   const [verNoDisponibles, setVerNoDisponibles] = useState(false);
 
+  // Día de la semana (0..6) correspondiente a la fecha seleccionada
   const diaSemana = useMemo(
     () => (fecha ? parseISODateLocal(fecha).getDay() : undefined),
     [fecha]
@@ -68,6 +75,7 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
     [programas, programaId]
   );
 
+  // Titulares del programa en ese día (1 si es solista o 2 si conducen en pareja)
   const titularesDia = useMemo(
     () =>
       progSeleccionado
@@ -76,11 +84,13 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
     [progSeleccionado, diaSemana]
   );
 
+  // Garantiza que el titular seleccionado pertenezca a la pareja o equipo del día elegido
   const titularEfectivoId = useMemo(() => {
     if (titularesDia.length === 0) return titularId;
     return titularesDia.includes(titularId) ? titularId : titularesDia[0];
   }, [titularesDia, titularId]);
 
+  // Si el programa es en pareja, identifica al compañero que permanece al aire para no sugerirlo
   const companeroParejaId = useMemo(
     () =>
       obtenerCompaneroPareja(
@@ -91,6 +101,7 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
     [progSeleccionado, titularEfectivoId, diaSemana]
   );
 
+  /** Actualiza la fecha y reajusta el titular por defecto si cambia la rotación del día */
   const handleCambioFecha = (nuevaFecha: string) => {
     setFecha(nuevaFecha);
     if (progSeleccionado && nuevaFecha) {
@@ -102,6 +113,7 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
     }
   };
 
+  /** Carga la franja horaria y el titular habitual al cambiar de programa */
   const handleCambioPrograma = (nuevoId: string) => {
     setProgramaId(nuevoId);
     const prog = programas.find((p) => p.id === nuevoId);
@@ -121,6 +133,7 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
     Boolean(horaFin) &&
     timeToMinutes(horaFin) > timeToMinutes(horaInicio);
 
+  // Lista de candidatos aptos y no disponibles con el motivo de restricción
   const evaluacion = useMemo(() => {
     if (!horarioValido) {
       return { disponibles: [], noDisponibles: [] };
@@ -144,6 +157,7 @@ export const BuscadorDisponibilidadModal: React.FC<BuscadorDisponibilidadModalPr
     companeroParejaId,
   ]);
 
+  // Filtro instantáneo por nombre o especialidad dentro de los disponibles
   const disponiblesFiltrados = useMemo(() => {
     const q = filtroNombre.trim().toLowerCase();
     if (!q) return evaluacion.disponibles;

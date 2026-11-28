@@ -4,10 +4,15 @@ import { AlertCircle, Cloud, Lock, Radio, ShieldCheck } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
 import { OndaSonoraSVG } from './OndaSonoraSVG';
 
+/**
+ * Pantalla de inicio de sesión de la cabina de coordinación mediante Google Auth.
+ * Permite acceder y sincronizar automáticamente la bitácora en Firebase.
+ */
 export const AuthScreen: React.FC = () => {
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
 
+  /** Inicia sesión con ventana emergente de Google y traduce códigos de error frecuentes */
   const handleGoogleSignIn = async () => {
     setError('');
     setCargando(true);
@@ -91,6 +96,7 @@ export const AuthScreen: React.FC = () => {
             </p>
           </div>
 
+          {/* Mensaje de error si falla la ventana emergente o el dominio no está autorizado */}
           {error && (
             <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-xs text-red-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
