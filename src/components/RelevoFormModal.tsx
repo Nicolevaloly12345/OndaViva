@@ -94,32 +94,28 @@ const ESTADOS: { valor: EstadoRelevo; etiqueta: string; ayuda: string }[] = [
   { valor: 'Sin cubrir', etiqueta: 'Sin cubrir', ayuda: 'No salió al aire' },
 ];
 
-/** Opciones de soporte documental para definir el pago en nómina de RR. HH. */
+/** Opciones de soporte documental para el área de Recursos Humanos (nómina) */
 const OPCIONES_SOPORTE: {
   valor: EstadoSoporte;
   titulo: string;
-  subtitulo: string;
   icono: React.ReactNode;
   claseActivo: string;
 }[] = [
   {
     valor: 'Si',
     titulo: 'Presenta soporte',
-    subtitulo: 'Sí se le paga normal en nómina',
     icono: <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />,
     claseActivo: 'border-emerald-700 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-700/20',
   },
   {
     valor: 'No',
     titulo: 'No presenta soporte',
-    subtitulo: 'No se le paga este turno (evaluar descuento)',
     icono: <XCircle className="h-4 w-4 text-red-700 shrink-0" />,
     claseActivo: 'border-red-700 bg-red-50 text-red-950 ring-1 ring-red-700/20',
   },
   {
     valor: 'Pendiente',
     titulo: 'Pendiente por entregar soporte',
-    subtitulo: 'Soporte pendiente, pago en revisión',
     icono: <Clock className="h-4 w-4 text-amber-700 shrink-0" />,
     claseActivo: 'border-amber-600 bg-amber-50 text-amber-950 ring-1 ring-amber-600/20',
   },
@@ -1326,7 +1322,7 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                     Información para el área de Recursos Humanos (nómina)
                   </span>
                   <span className="block text-[11px] text-slate-500">
-                    Elige si el titular presentó soporte válido para el pago, no presentó soporte o quedó pendiente por entregar.
+                    Elige si el titular presentó la documentación requerida para justificar su ausencia.
                   </span>
                 </div>
               </div>
@@ -1339,19 +1335,14 @@ export const RelevoFormModal: React.FC<RelevoFormModalProps> = ({
                       key={op.valor}
                       type="button"
                       onClick={() => setEstadoSoporte(op.valor)}
-                      className={`flex items-start gap-2.5 rounded-lg border p-3.5 text-left transition-colors ${
+                      className={`flex items-center gap-2.5 rounded-lg border p-3.5 text-left transition-colors ${
                         activo
                           ? op.claseActivo
                           : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="mt-0.5">{op.icono}</div>
-                      <div className="min-w-0">
-                        <span className="block text-xs font-bold">{op.titulo}</span>
-                        <span className="mt-0.5 block text-[11px] opacity-85">
-                          {op.subtitulo}
-                        </span>
-                      </div>
+                      {op.icono}
+                      <span className="text-xs font-bold">{op.titulo}</span>
                     </button>
                   );
                 })}

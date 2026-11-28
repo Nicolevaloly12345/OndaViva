@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import {
   EstadisticaPresentador,
   PeriodoReporte,
+  Presentador,
   Relevo,
 } from '../types/bitacora';
 import {
@@ -13,7 +14,8 @@ import {
 } from './dateUtils';
 import {
   obtenerCodigoMotivo,
-  obtenerTipoRemuneracion,
+  obtenerEstadoSoporte,
+  obtenerNumeroIdentificacionPresentador,
   ResumenNominaPresentador,
 } from './relevoLogic';
 
@@ -65,6 +67,7 @@ export interface DatosReporteRRHHPDF {
   resumen: ResumenOperativoPeriodo;
   resumenNomina: ResumenNominaPresentador[];
   relevosPeriodo: Relevo[];
+  presentadores?: Presentador[];
 }
 
 /** Etiqueta legible para el tipo de periodo mostrado en portadas y títulos */
@@ -177,7 +180,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
 
   y += 22;
 
-  // --- Sub-banda Nómina y Soporte (Sí se paga / No se paga / Pendiente) ---
+  // --- Sub-banda de soporte documental registrado por coordinación ---
   const thirdW = (contentWidth - 6) / 3;
   doc.setDrawColor(167, 243, 208);
   doc.setFillColor(236, 253, 245);
@@ -186,7 +189,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   doc.setFontSize(7.4);
   doc.setTextColor(6, 95, 70);
   doc.text(
-    `Con soporte (Se paga): ${datos.resumen.remunerados} (${formatearHoras(
+    `Presenta soporte: ${datos.resumen.remunerados} (${formatearHoras(
       datos.resumen.horasRemuneradas
     )})`,
     margin + 2.5,
@@ -194,7 +197,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.7);
-  doc.text('Pago normal sin descuento.', margin + 2.5, y + 11);
+  doc.text('Soporte entregado y registrado.', margin + 2.5, y + 11);
 
   doc.setDrawColor(254, 202, 202);
   doc.setFillColor(254, 242, 242);
@@ -203,7 +206,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   doc.setFontSize(7.4);
   doc.setTextColor(153, 27, 27);
   doc.text(
-    `Sin soporte (No paga): ${datos.resumen.noRemunerados} (${formatearHoras(
+    `No presenta soporte: ${datos.resumen.noRemunerados} (${formatearHoras(
       datos.resumen.horasNoRemuneradas
     )})`,
     margin + thirdW + 5.5,
@@ -211,7 +214,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.7);
-  doc.text('Evaluar descuento RR. HH.', margin + thirdW + 5.5, y + 11);
+  doc.text('Ausencia sin documentación adjunta.', margin + thirdW + 5.5, y + 11);
 
   doc.setDrawColor(253, 230, 138);
   doc.setFillColor(255, 251, 235);
@@ -228,7 +231,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
   );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.7);
-  doc.text('Pago pendiente por revisar.', margin + (thirdW + 3) * 2 + 2.5, y + 11);
+  doc.text('Documentación por entregar.', margin + (thirdW + 3) * 2 + 2.5, y + 11);
 
   y += 20;
 
@@ -332,12 +335,12 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
     y += 5;
   }
 
-  // --- Bloque 3: Tabla de equidad por presentador ---
+  // --- Bloque 3: Tabla de horas cubiertas y relevos por presentador ---
   asegurarEspacio(24);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Horas cubiertas y saldo de equidad por presentador', margin, y);
+  doc.text('Horas cubiertas y relevos por presentador', margin, y);
   y += 4;
 
   if (datos.resumenPresentadores.length === 0) {
@@ -353,10 +356,9 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
     doc.text('Presentador', margin + 2, y + 4.8);
-    doc.text('Relevos hechos', margin + 88, y + 4.8, { align: 'right' });
-    doc.text('Horas cubiertas', margin + 122, y + 4.8, { align: 'right' });
-    doc.text('Veces relevado', margin + 152, y + 4.8, { align: 'right' });
-    doc.text('Saldo equidad', margin + contentWidth - 2, y + 4.8, { align: 'right' });
+    doc.text('Relevos hechos', margin + 104, y + 4.8, { align: 'right' });
+    doc.text('Horas cubiertas', margin + 144, y + 4.8, { align: 'right' });
+    doc.text('Veces relevado', margin + contentWidth - 2, y + 4.8, { align: 'right' });
     y += 7;
 
     datos.resumenPresentadores.forEach((st, idx) => {
@@ -369,28 +371,23 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
       doc.setFontSize(8);
       doc.setTextColor(15, 23, 42);
       doc.text(limpiarTextoPDF(st.presentador.nombre), margin + 2, y + 4.5);
-      doc.text(String(st.relevosHechos), margin + 88, y + 4.5, { align: 'right' });
-      doc.text(formatearHoras(st.horasCubiertas), margin + 122, y + 4.5, { align: 'right' });
-      doc.text(String(st.vecesRelevado), margin + 152, y + 4.5, { align: 'right' });
-
-      const saldoStr = st.saldoEquidad > 0 ? `+${st.saldoEquidad}` : String(st.saldoEquidad);
-      doc.setFont('helvetica', 'bold');
-      if (st.saldoEquidad > 0) doc.setTextColor(4, 120, 87);
-      else if (st.saldoEquidad < 0) doc.setTextColor(234, 88, 12);
-      else doc.setTextColor(100, 116, 139);
-      doc.text(saldoStr, margin + contentWidth - 2, y + 4.5, { align: 'right' });
+      doc.text(String(st.relevosHechos), margin + 104, y + 4.5, { align: 'right' });
+      doc.text(formatearHoras(st.horasCubiertas), margin + 144, y + 4.5, { align: 'right' });
+      doc.text(String(st.vecesRelevado), margin + contentWidth - 2, y + 4.5, {
+        align: 'right',
+      });
 
       y += 6.5;
     });
     y += 6;
   }
 
-  // --- Bloque 4: Resumen Nómina para Recursos Humanos ---
+  // --- Bloque 4: Consolidado de ausencias y soportes por presentador ---
   asegurarEspacio(22);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Resumen de ausencias para Recursos Humanos (Nómina)', margin, y);
+  doc.text('Consolidado de ausencias y soportes por presentador', margin, y);
   y += 4;
 
   if (datos.resumenNomina.length === 0) {
@@ -405,11 +402,11 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.4);
     doc.setTextColor(71, 85, 105);
-    doc.text('Titular ausente', margin + 2, y + 4.8);
-    doc.text('Ausencias', margin + 74, y + 4.8, { align: 'right' });
-    doc.text('Remun. (Pago normal)', margin + 110, y + 4.8, { align: 'right' });
-    doc.text('No remun.', margin + 140, y + 4.8, { align: 'right' });
-    doc.text('Acción RR. HH.', margin + contentWidth - 2, y + 4.8, { align: 'right' });
+    doc.text('Presentador titular', margin + 2, y + 4.8);
+    doc.text('Número de aus.', margin + 88, y + 4.8, { align: 'right' });
+    doc.text('Con soporte', margin + 122, y + 4.8, { align: 'right' });
+    doc.text('Sin soporte', margin + 152, y + 4.8, { align: 'right' });
+    doc.text('Pendiente', margin + contentWidth - 2, y + 4.8, { align: 'right' });
     y += 7;
 
     datos.resumenNomina.forEach((row, idx) => {
@@ -422,30 +419,28 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
       doc.setFontSize(7.8);
       doc.setTextColor(15, 23, 42);
       doc.text(limpiarTextoPDF(row.titularNombre), margin + 2, y + 4.5);
-      doc.text(String(row.totalAusencias), margin + 74, y + 4.5, { align: 'right' });
+      doc.text(String(row.totalAusencias), margin + 88, y + 4.5, { align: 'right' });
+      doc.setTextColor(4, 120, 87);
       doc.text(
         `${row.ausenciasRemuneradas} (${formatearHoras(row.horasRemuneradas)})`,
-        margin + 110,
+        margin + 122,
         y + 4.5,
         { align: 'right' }
       );
+      doc.setTextColor(185, 28, 28);
       doc.text(
         `${row.ausenciasNoRemuneradas} (${formatearHoras(row.horasNoRemuneradas)})`,
-        margin + 140,
+        margin + 152,
         y + 4.5,
         { align: 'right' }
       );
-      doc.setFont('helvetica', 'bold');
-      if (row.evaluarDescuento) {
-        doc.setTextColor(185, 28, 28);
-        doc.text('Evaluar descuento', margin + contentWidth - 2, y + 4.5, { align: 'right' });
-      } else if (row.ausenciasPendientesSoporte > 0) {
-        doc.setTextColor(180, 83, 9);
-        doc.text('Pend. soporte', margin + contentWidth - 2, y + 4.5, { align: 'right' });
-      } else {
-        doc.setTextColor(4, 120, 87);
-        doc.text('Pago normal', margin + contentWidth - 2, y + 4.5, { align: 'right' });
-      }
+      doc.setTextColor(180, 83, 9);
+      doc.text(
+        `${row.ausenciasPendientesSoporte} (${formatearHoras(row.horasPendientesSoporte)})`,
+        margin + contentWidth - 2,
+        y + 4.5,
+        { align: 'right' }
+      );
       y += 6.5;
     });
     y += 6;
@@ -512,7 +507,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
       doc.text('Horario', margin + 58, y + 4.8);
       doc.text('Titular', margin + 88, y + 4.8);
       doc.text('Relevo', margin + 116, y + 4.8);
-      doc.text('Nómina', margin + 144, y + 4.8);
+      doc.text('Soporte', margin + 144, y + 4.8);
       doc.text('Estado', margin + 165, y + 4.8);
       y += 7;
     };
@@ -533,7 +528,7 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
       doc.setFontSize(7.1);
       doc.setTextColor(15, 23, 42);
 
-      const rem = obtenerTipoRemuneracion(r);
+      const estadoSoporte = obtenerEstadoSoporte(r);
       const dur =
         r.estado === 'Cubierto'
           ? ` (${formatearHoras(calcularDuracionHoras(r.horaInicio, r.horaFin))})`
@@ -553,11 +548,11 @@ export function descargarReportePeriodoPDF(datos: DatosReportePeriodoPDF): void 
         y + 4.7
       );
 
-      if (rem === 'Remunerado') doc.setTextColor(4, 120, 87);
-      else if (rem === 'No remunerado') doc.setTextColor(185, 28, 28);
+      if (estadoSoporte === 'Si') doc.setTextColor(4, 120, 87);
+      else if (estadoSoporte === 'No') doc.setTextColor(185, 28, 28);
       else doc.setTextColor(180, 83, 9);
       doc.text(
-        rem === 'Remunerado' ? 'Si paga' : rem === 'No remunerado' ? 'No paga' : 'Pendiente',
+        estadoSoporte === 'Si' ? 'Sí' : estadoSoporte === 'No' ? 'No' : 'Pendiente',
         margin + 144,
         y + 4.7
       );
@@ -614,26 +609,16 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
     }
   };
 
-  // --- Encabezado RR. HH. ---
+  // --- Encabezado RR. HH. (sin título de Evaluación de Ausencias ni criterio ni tarjetas KPI) ---
   doc.setFillColor(11, 17, 32);
-  doc.roundedRect(margin, y, contentWidth, 28, 2, 2, 'F');
+  doc.roundedRect(margin, y, contentWidth, 21, 2, 2, 'F');
   doc.setFillColor(240, 78, 42);
-  doc.rect(margin, y + 26, contentWidth, 2, 'F');
-
-  doc.setTextColor(251, 146, 60);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('ONDA VIVA  |  INFORME PARA ÁREA DE RECURSOS HUMANOS', margin + 5, y + 7);
+  doc.rect(margin, y + 19, contentWidth, 2, 'F');
 
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(14.5);
-  doc.text(
-    limpiarTextoPDF(
-      `Evaluación de Ausencias y Descuentos en Nómina (${ETIQUETA_PERIODO[datos.periodoTipo]})`
-    ),
-    margin + 5,
-    y + 15
-  );
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('ONDA VIVA  |  INFORME PARA ÁREA DE RECURSOS HUMANOS', margin + 5, y + 8);
 
   doc.setTextColor(203, 213, 225);
   doc.setFont('helvetica', 'normal');
@@ -645,81 +630,17 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
       }   |   Emitido: ${formatearFechaCorta(toISODateLocal(new Date()))}`
     ),
     margin + 5,
-    y + 22
+    y + 15
   );
 
-  y += 33;
+  y += 27;
 
-  // --- Criterio de nómina ---
-  doc.setDrawColor(226, 232, 240);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(margin, y, contentWidth, 14, 1.5, 1.5, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Criterio de evaluación en nómina:', margin + 3.5, y + 5.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    '• Con soporte (Sí): pago normal.  • Sin soporte (No): evaluar descuento.  • Pendiente: soporte por entregar.',
-    margin + 3.5,
-    y + 10.5
-  );
-
-  y += 19;
-
-  // --- 4 KPIs RR. HH. ---
-  const personasConDescuento = datos.resumenNomina.filter((r) => r.evaluarDescuento).length;
-  const kpiW = (contentWidth - 9) / 4;
-  const kpis = [
-    {
-      label: 'Titulares con novedades',
-      val: String(datos.resumenNomina.length),
-      color: [15, 23, 42] as const,
-    },
-    {
-      label: 'Remuneradas (Pago normal)',
-      val: `${datos.resumen.remunerados} (${formatearHoras(datos.resumen.horasRemuneradas)})`,
-      color: [4, 120, 87] as const,
-    },
-    {
-      label: 'No remuneradas (Evaluar)',
-      val: `${datos.resumen.noRemunerados} (${formatearHoras(datos.resumen.horasNoRemuneradas)})`,
-      color: [185, 28, 28] as const,
-    },
-    {
-      label: 'Personas a evaluar descuento',
-      val: String(personasConDescuento),
-      color: [234, 88, 12] as const,
-    },
-  ];
-
-  kpis.forEach((k, i) => {
-    const x = margin + i * (kpiW + 3);
-    doc.setDrawColor(226, 232, 240);
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(x, y, kpiW, 18, 1.5, 1.5, 'FD');
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.2);
-    doc.setTextColor(100, 116, 139);
-    doc.text(k.label, x + 3, y + 6);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(k.color[0], k.color[1], k.color[2]);
-    doc.text(k.val, x + 3, y + 14);
-  });
-
-  y += 24;
-
-  // --- Tabla 1: Consolidado por Presentador Titular ---
+  // --- Tabla 1: Consolidado por presentador ---
   asegurarEspacio(24);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('1. Consolidado por presentador titular para nómina', margin, y);
+  doc.text('Consolidado por presentador', margin, y);
   y += 4;
 
   if (datos.resumenNomina.length === 0) {
@@ -732,13 +653,14 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
     doc.setFillColor(15, 23, 42);
     doc.rect(margin, y, contentWidth, 7, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.3);
+    doc.setFontSize(6.8);
     doc.setTextColor(255, 255, 255);
-    doc.text('Presentador titular', margin + 2, y + 4.8);
-    doc.text('Total aus.', margin + 72, y + 4.8, { align: 'right' });
-    doc.text('Remun. (Pago normal)', margin + 106, y + 4.8, { align: 'right' });
-    doc.text('No remun. (Descuento)', margin + 142, y + 4.8, { align: 'right' });
-    doc.text('Concepto RR. HH.', margin + contentWidth - 2, y + 4.8, { align: 'right' });
+    doc.text('Número de identificación', margin + 2, y + 4.8);
+    doc.text('Presentador titular', margin + 35, y + 4.8);
+    doc.text('Número de aus.', margin + 100, y + 4.8, { align: 'right' });
+    doc.text('Con soporte', margin + 128, y + 4.8, { align: 'right' });
+    doc.text('Sin soporte', margin + 155, y + 4.8, { align: 'right' });
+    doc.text('Pendiente', margin + contentWidth - 2, y + 4.8, { align: 'right' });
     y += 7;
 
     datos.resumenNomina.forEach((row, idx) => {
@@ -747,187 +669,129 @@ export function descargarReporteRecursosHumanosPDF(datos: DatosReporteRRHHPDF): 
         doc.setFillColor(248, 250, 252);
         doc.rect(margin, y, contentWidth, 6.8, 'F');
       }
+      const numIdent = obtenerNumeroIdentificacionPresentador(
+        row.titularId,
+        datos.presentadores,
+        row.titularNombre
+      );
+
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.9);
+      doc.setFontSize(7.6);
+      doc.setTextColor(71, 85, 105);
+      doc.text(numIdent, margin + 2, y + 4.6);
+
       doc.setTextColor(15, 23, 42);
-      doc.text(limpiarTextoPDF(row.titularNombre), margin + 2, y + 4.6);
-      doc.text(String(row.totalAusencias), margin + 72, y + 4.6, { align: 'right' });
+      doc.text(limpiarTextoPDF(row.titularNombre).slice(0, 22), margin + 35, y + 4.6);
+      doc.text(String(row.totalAusencias), margin + 100, y + 4.6, { align: 'right' });
+
+      doc.setTextColor(4, 120, 87);
       doc.text(
         `${row.ausenciasRemuneradas} (${formatearHoras(row.horasRemuneradas)})`,
-        margin + 106,
+        margin + 128,
         y + 4.6,
         { align: 'right' }
       );
+
+      doc.setTextColor(185, 28, 28);
       doc.text(
         `${row.ausenciasNoRemuneradas} (${formatearHoras(row.horasNoRemuneradas)})`,
-        margin + 142,
+        margin + 155,
         y + 4.6,
         { align: 'right' }
       );
 
-      doc.setFont('helvetica', 'bold');
-      if (row.evaluarDescuento) {
-        doc.setTextColor(185, 28, 28);
-        doc.text(
-          `Evaluar descuento (${formatearHoras(row.horasNoRemuneradas)})`,
-          margin + contentWidth - 2,
-          y + 4.6,
-          { align: 'right' }
-        );
-      } else {
-        doc.setTextColor(4, 120, 87);
-        doc.text('Pago normal', margin + contentWidth - 2, y + 4.6, { align: 'right' });
-      }
+      doc.setTextColor(180, 83, 9);
+      doc.text(
+        `${row.ausenciasPendientesSoporte} (${formatearHoras(row.horasPendientesSoporte)})`,
+        margin + contentWidth - 2,
+        y + 4.6,
+        { align: 'right' }
+      );
       y += 6.8;
     });
-    y += 7;
+    y += 8;
   }
 
-  // --- Tabla 2: Detalle de Ausencias No Remuneradas (Para Descuento) ---
-  const noRemunerados = datos.relevosPeriodo.filter(
-    (r) => obtenerTipoRemuneracion(r) === 'No remunerado'
-  );
-
+  // --- Tabla 2: Detalle de ausencias (combinando Con soporte, Sin soporte y Pendiente) ---
   asegurarEspacio(22);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.setTextColor(153, 27, 27);
-  doc.text(
-    `2. Detalle de ausencias NO remuneradas - evaluar descuento en nómina (${noRemunerados.length})`,
-    margin,
-    y
-  );
+  doc.setTextColor(15, 23, 42);
+  doc.text('Detalle de ausencias', margin, y);
   y += 4;
 
-  if (noRemunerados.length === 0) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(4, 120, 87);
-    doc.text(
-      'No hay ausencias no remuneradas registradas en este periodo. No aplican descuentos.',
-      margin,
-      y + 4
-    );
-    y += 10;
-  } else {
-    const cabeceraNoRemun = () => {
-      doc.setFillColor(153, 27, 27);
-      doc.rect(margin, y, contentWidth, 7, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.1);
-      doc.setTextColor(255, 255, 255);
-      doc.text('Fecha', margin + 2, y + 4.8);
-      doc.text('Titular ausente', margin + 24, y + 4.8);
-      doc.text('Programa', margin + 58, y + 4.8);
-      doc.text('Horario (Horas)', margin + 96, y + 4.8);
-      doc.text('Motivo', margin + 134, y + 4.8);
-      doc.text('Cobertura', margin + 162, y + 4.8);
-      y += 7;
-    };
-
-    cabeceraNoRemun();
-    noRemunerados.forEach((r, idx) => {
-      if (y + 8 > pageHeight - 18) {
-        doc.addPage();
-        y = margin;
-        cabeceraNoRemun();
-      }
-      if (idx % 2 === 1) {
-        doc.setFillColor(254, 242, 242);
-        doc.rect(margin, y, contentWidth, 7, 'F');
-      }
-      const dur = formatearHoras(calcularDuracionHoras(r.horaInicio, r.horaFin));
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.3);
-      doc.setTextColor(15, 23, 42);
-      doc.text(limpiarTextoPDF(formatearFechaCorta(r.fecha)), margin + 2, y + 4.7);
-      doc.text(limpiarTextoPDF(r.titularNombre).slice(0, 18), margin + 24, y + 4.7);
-      doc.text(limpiarTextoPDF(r.programaNombre).slice(0, 20), margin + 58, y + 4.7);
-      doc.text(
-        limpiarTextoPDF(`${formatearRangoHorario(r.horaInicio, r.horaFin)} (${dur})`).slice(0, 22),
-        margin + 96,
-        y + 4.7
-      );
-      doc.text(
-        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo)} ${r.motivo}`).slice(0, 15),
-        margin + 134,
-        y + 4.7
-      );
-      doc.text(r.estado, margin + 162, y + 4.7);
-      y += 7;
-    });
-    y += 7;
-  }
-
-  // --- Tabla 3: Detalle de Ausencias Remuneradas (Pago normal) ---
-  const remunerados = datos.relevosPeriodo.filter(
-    (r) => obtenerTipoRemuneracion(r) === 'Remunerado'
-  );
-
-  asegurarEspacio(22);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(6, 95, 70);
-  doc.text(
-    `3. Detalle de ausencias remuneradas - pago normal sin descuento (${remunerados.length})`,
-    margin,
-    y
-  );
-  y += 4;
-
-  if (remunerados.length === 0) {
+  if (datos.relevosPeriodo.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
-    doc.text('No hay ausencias remuneradas en este periodo.', margin, y + 4);
+    doc.text('No hay ausencias registradas en este periodo.', margin, y + 4);
     y += 10;
   } else {
-    const cabeceraRemun = () => {
-      doc.setFillColor(6, 95, 70);
+    const cabeceraDetalle = () => {
+      doc.setFillColor(15, 23, 42);
       doc.rect(margin, y, contentWidth, 7, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.1);
+      doc.setFontSize(6.2);
       doc.setTextColor(255, 255, 255);
-      doc.text('Fecha', margin + 2, y + 4.8);
-      doc.text('Titular ausente', margin + 24, y + 4.8);
-      doc.text('Programa', margin + 58, y + 4.8);
-      doc.text('Horario (Horas)', margin + 96, y + 4.8);
-      doc.text('Motivo', margin + 134, y + 4.8);
-      doc.text('Pago', margin + 162, y + 4.8);
+      doc.text('Fecha', margin + 1.5, y + 4.8);
+      doc.text('Número de identificación', margin + 19, y + 4.8);
+      doc.text('Titular ausente', margin + 48, y + 4.8);
+      doc.text('Programa', margin + 75, y + 4.8);
+      doc.text('Horario (Horas)', margin + 102, y + 4.8);
+      doc.text('Motivo', margin + 135, y + 4.8);
+      doc.text('Soporte', margin + 165, y + 4.8);
       y += 7;
     };
 
-    cabeceraRemun();
-    remunerados.forEach((r, idx) => {
+    cabeceraDetalle();
+    datos.relevosPeriodo.forEach((r, idx) => {
       if (y + 8 > pageHeight - 18) {
         doc.addPage();
         y = margin;
-        cabeceraRemun();
+        cabeceraDetalle();
       }
       if (idx % 2 === 1) {
-        doc.setFillColor(236, 253, 245);
+        doc.setFillColor(248, 250, 252);
         doc.rect(margin, y, contentWidth, 7, 'F');
       }
       const dur = formatearHoras(calcularDuracionHoras(r.horaInicio, r.horaFin));
+      const estadoSoporte = obtenerEstadoSoporte(r);
+      const textoSoporte =
+        estadoSoporte === 'Si'
+          ? 'Sí'
+          : estadoSoporte === 'No'
+          ? 'No'
+          : 'Pendiente';
+      const numIdent = obtenerNumeroIdentificacionPresentador(
+        r.titularId,
+        datos.presentadores,
+        r.titularNombre
+      );
+
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.3);
+      doc.setFontSize(6.8);
       doc.setTextColor(15, 23, 42);
-      doc.text(limpiarTextoPDF(formatearFechaCorta(r.fecha)), margin + 2, y + 4.7);
-      doc.text(limpiarTextoPDF(r.titularNombre).slice(0, 18), margin + 24, y + 4.7);
-      doc.text(limpiarTextoPDF(r.programaNombre).slice(0, 20), margin + 58, y + 4.7);
+      doc.text(limpiarTextoPDF(formatearFechaCorta(r.fecha)), margin + 1.5, y + 4.7);
+      doc.setTextColor(71, 85, 105);
+      doc.text(numIdent, margin + 19, y + 4.7);
+      doc.setTextColor(15, 23, 42);
+      doc.text(limpiarTextoPDF(r.titularNombre).slice(0, 17), margin + 48, y + 4.7);
+      doc.text(limpiarTextoPDF(r.programaNombre).slice(0, 17), margin + 75, y + 4.7);
       doc.text(
         limpiarTextoPDF(`${formatearRangoHorario(r.horaInicio, r.horaFin)} (${dur})`).slice(0, 22),
-        margin + 96,
+        margin + 102,
         y + 4.7
       );
       doc.text(
-        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo)} ${r.motivo}`).slice(0, 15),
-        margin + 134,
+        limpiarTextoPDF(`${obtenerCodigoMotivo(r.motivo, [], r.motivoCodigo)} ${r.motivo}`).slice(0, 17),
+        margin + 135,
         y + 4.7
       );
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(4, 120, 87);
-      doc.text('Pago normal', margin + 162, y + 4.7);
+      if (estadoSoporte === 'Si') doc.setTextColor(4, 120, 87);
+      else if (estadoSoporte === 'No') doc.setTextColor(185, 28, 28);
+      else doc.setTextColor(180, 83, 9);
+      doc.text(textoSoporte, margin + 165, y + 4.7);
       y += 7;
     });
   }

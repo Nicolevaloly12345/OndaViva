@@ -647,6 +647,69 @@ export function obtenerTipoRemuneracion(
   return soporteATipoRemuneracion(soportePorDefectoDeMotivo(relevo.motivo));
 }
 
+/** Números de identificación de 10 dígitos asignados a los 34 presentadores base */
+const IDENTIFICACIONES_BASE_PRESENTADORES: Record<string, string> = {
+  'p-01': '1014285931',
+  'p-02': '1020743812',
+  'p-03': '1032481920',
+  'p-04': '1018492034',
+  'p-05': '1026583917',
+  'p-06': '1019374825',
+  'p-07': '1031649208',
+  'p-08': '1015829346',
+  'p-09': '1023910472',
+  'p-10': '1034758291',
+  'p-11': '1016294850',
+  'p-12': '1028471935',
+  'p-13': '1030592847',
+  'p-14': '1017382941',
+  'p-15': '1024859302',
+  'p-16': '1036194827',
+  'p-17': '1013948275',
+  'p-18': '1029384716',
+  'p-19': '1035829104',
+  'p-20': '1012847392',
+  'p-21': '1021938475',
+  'p-22': '1037482910',
+  'p-23': '1011928374',
+  'p-24': '1025748391',
+  'p-25': '1033829471',
+  'p-26': '1010839274',
+  'p-27': '1022948173',
+  'p-28': '1038192745',
+  'p-29': '1016829304',
+  'p-30': '1027391846',
+  'p-31': '1039482715',
+  'p-32': '1019482736',
+  'p-33': '1028394751',
+  'p-34': '1031928475',
+};
+
+/**
+ * Devuelve un número de identificación de 10 dígitos consistente para cada presentador,
+ * usando su dato registrado o generando uno determinístico de 10 dígitos si fue creado en la nube.
+ */
+export function obtenerNumeroIdentificacionPresentador(
+  presentadorId: string,
+  presentadores: Presentador[] = [],
+  presentadorNombre = ''
+): string {
+  const encontrado = presentadores.find((p) => p.id === presentadorId);
+  if (encontrado?.numeroIdentificacion && /^\d{10}$/.test(encontrado.numeroIdentificacion)) {
+    return encontrado.numeroIdentificacion;
+  }
+  if (IDENTIFICACIONES_BASE_PRESENTADORES[presentadorId]) {
+    return IDENTIFICACIONES_BASE_PRESENTADORES[presentadorId];
+  }
+  const semilla = `${presentadorId}|${presentadorNombre}`;
+  let hash = 0;
+  for (let i = 0; i < semilla.length; i++) {
+    hash = (hash * 31 + semilla.charCodeAt(i)) % 100000000;
+  }
+  const sufijo = String(Math.abs(hash)).padStart(8, '0').slice(-8);
+  return `10${sufijo}`;
+}
+
 /** Consolidado individual de ausencias y horas para revisión de nómina en RR. HH. */
 export interface ResumenNominaPresentador {
   titularId: string;

@@ -410,6 +410,7 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
       resumen: resumenPeriodo,
       resumenNomina,
       relevosPeriodo,
+      presentadores,
     });
   };
 
@@ -1091,11 +1092,11 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
         )}
       </div>
 
-      {/* Tabla de horas cubiertas y saldo de equidad */}
+      {/* Tabla de horas cubiertas y relevos por presentador */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white print-break-inside-avoid">
         <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
           <h3 className="text-sm font-bold text-slate-900">
-            Horas cubiertas y saldo de equidad por presentador · {periodoTitulo}
+            Horas cubiertas y relevos por presentador · {periodoTitulo}
           </h3>
         </div>
         {resumenPresentadores.length === 0 ? (
@@ -1111,7 +1112,6 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                   <th className="px-3 py-2.5 font-semibold text-right">Relevos cubiertos</th>
                   <th className="px-3 py-2.5 font-semibold text-right">Horas cubiertas</th>
                   <th className="px-3 py-2.5 font-semibold text-right">Veces relevado</th>
-                  <th className="px-3 py-2.5 font-semibold text-right">Saldo equidad</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1128,19 +1128,6 @@ export const ResumenReportesView: React.FC<ResumenReportesViewProps> = ({
                     </td>
                     <td className="px-3 py-2 text-right font-mono-num">
                       {st.vecesRelevado}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono-num font-bold">
-                      <span
-                        className={
-                          st.saldoEquidad > 0
-                            ? 'text-emerald-700'
-                            : st.saldoEquidad < 0
-                            ? 'text-orange-600'
-                            : 'text-slate-500'
-                        }
-                      >
-                        {st.saldoEquidad > 0 ? `+${st.saldoEquidad}` : st.saldoEquidad}
-                      </span>
                     </td>
                   </tr>
                 ))}

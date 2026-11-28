@@ -191,6 +191,7 @@ export type PeriodoReporte = 'diario' | 'semanal' | 'mensual' | 'anual';
 export interface Presentador {
   id: string;
   nombre: string;
+  numeroIdentificacion?: string;
   especialidad: string;
   activo: boolean;
 }
